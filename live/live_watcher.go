@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math/rand"
 	"net/url"
-	"nsy_chat_live/api"
-	"nsy_chat_live/model"
+	"replive/api"
+	"replive/model"
 	"sync"
 	"time"
 

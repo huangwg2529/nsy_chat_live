@@ -2,7 +2,7 @@ package live
 
 import (
 	"fmt"
-	"nsy_chat_live/config"
+	"replive/config"
 	"os"
 	"os/exec"
 	"strings"
