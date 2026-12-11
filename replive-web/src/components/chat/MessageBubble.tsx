@@ -1,6 +1,7 @@
 /** biome-ignore-all lint/a11y/useMediaCaption: 233 */
 import { format } from "date-fns";
-import { Languages, Loader2 } from "lucide-react";
+import { Languages, Loader2, Star } from "lucide-react";
+import type { MouseEvent } from "react";
 import { useState } from "react";
 import useChatStore from "@/stores/chat-store";
 import type { ChatRoom, Message } from "../../types/chat";
@@ -18,12 +19,18 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
     (state) => state.translationByMessageId[message.id],
   );
   const toggleTranslation = useChatStore((state) => state.toggleTranslation);
+  const toggleFavorite = useChatStore((state) => state.toggleFavorite);
+  const roomKey = room.chatRoomId || room.displayName;
+  const isFavorited = useChatStore((state) =>
+    Boolean(state.favoriteMessagesByRoom[roomKey]?.[message.id]),
+  );
 
   const formatTime = (date: string) => {
     return format(new Date(date), "yyyy-MM-dd HH:mm:ss");
   };
 
-  const handleMediaClick = () => {
+  const handleMediaClick = (event: MouseEvent) => {
+    event.stopPropagation();
     setIsMediaDialogOpen(true);
   };
 
@@ -83,16 +90,26 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
   };
 
   return (
-    <div className="flex items-start space-x-3 mb-4">
-      <Avatar className="w-8 h-8 md:w-10 md:h-10 shrink-0">
-        <AvatarImage src={room.avatarUrl} alt={room.displayName} />
-        <AvatarFallback>{room.displayName.slice(0, 1) || "R"}</AvatarFallback>
-      </Avatar>
+    <div
+      className={`flex items-start space-x-3 mb-4 ${message.isSelf ? "justify-end" : ""}`}
+    >
+      {!message.isSelf && (
+        <Avatar className="w-8 h-8 md:w-10 md:h-10 shrink-0">
+          <AvatarImage src={room.avatarUrl} alt={room.displayName} />
+          <AvatarFallback>
+            {room.displayName.slice(0, 1) || "R"}
+          </AvatarFallback>
+        </Avatar>
+      )}
 
-      <div className="flex-1 max-w-[90%] md:max-w-[70%]">
-        <div className="flex items-center gap-2">
+      <div
+        className={`${message.isSelf ? "max-w-[90%] md:max-w-[70%] flex flex-col items-end" : "flex-1 max-w-[90%] md:max-w-[70%]"}`}
+      >
+        <div
+          className={`flex items-center gap-2 ${message.isSelf ? "justify-end" : ""}`}
+        >
           <span className="text-sm font-medium text-foreground">
-            {room.displayName}
+            {message.isSelf ? "我" : room.displayName}
           </span>
           <span className="text-xs text-muted-foreground/70">
             {formatTime(message.createdAt)}
@@ -100,9 +117,13 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
           {message.type === "text" && message.content.trim() && (
             <button
               type="button"
-              onClick={() => void toggleTranslation(message)}
+              onClick={(event) => {
+                event.stopPropagation();
+                void toggleTranslation(message);
+              }}
               className="text-muted-foreground/70 hover:text-foreground transition-colors"
               title={translation?.visible ? "隐藏翻译" : "翻译"}
+              aria-label={translation?.visible ? "隐藏翻译" : "翻译"}
             >
               {translation?.loading ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -111,9 +132,26 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
               )}
             </button>
           )}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleFavorite(message, room);
+            }}
+            className={`transition-colors ${isFavorited ? "text-amber-500 hover:text-amber-600" : "text-muted-foreground/70 hover:text-foreground"}`}
+            title={isFavorited ? "取消星标" : "添加星标"}
+            aria-label={isFavorited ? "取消星标" : "添加星标"}
+            aria-pressed={isFavorited}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${isFavorited ? "fill-current" : ""}`}
+            />
+          </button>
         </div>
 
-        <div className="w-fit bg-card rounded mt-2">
+        <div
+          className={`w-fit rounded mt-2 ${message.isSelf ? "bg-primary/10" : "bg-card"}`}
+        >
           {message.type === "text" && (
             <div className="px-3 py-2">
               <p className="text-sm whitespace-pre-wrap break-words">

@@ -16,11 +16,14 @@ export interface Message {
   id: string;
   backendId: number;
   chatMessageId: string;
+  isSelf: boolean;
   content: string;
   type: "text" | "image" | "video";
   createdAt: string;
   mediaUrl?: string;
 }
+
+export type MessageFilter = "all" | "self" | "other" | "starred";
 
 export interface MessageGroup {
   date: string;
