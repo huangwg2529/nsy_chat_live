@@ -85,8 +85,9 @@ function mapChatRoom(room: BackendChatRoom): ChatRoom {
   };
 }
 
-function mapMessage(message: BackendMessage): Message {
+function mapMessage(message: BackendMessage, roomDisplayName: string): Message {
   const type = mapMessageType(message.msg_type);
+  const senderName = message.display_name.trim();
   const mediaUrl =
     type === "image"
       ? message.image_url
@@ -98,6 +99,8 @@ function mapMessage(message: BackendMessage): Message {
     id: message.chat_message_id || String(message.id),
     backendId: message.id,
     chatMessageId: message.chat_message_id || String(message.id),
+    isSelf:
+      senderName !== "" && senderName !== roomDisplayName.trim(),
     content: message.content || mediaPlaceholder(type),
     type,
     createdAt: mapCreatedAt(message),
@@ -170,7 +173,9 @@ export async function fetchChatMessages({
     } satisfies CacheRequestConfig,
   );
   const data = unwrapResponse(response.data);
-  const messages = sortMessagesAsc(data.messages.map(mapMessage));
+  const messages = sortMessagesAsc(
+    data.messages.map((message) => mapMessage(message, displayName)),
+  );
   const nextCursorId = data.next_cursor_id ?? 0;
   const prevCursorId = data.prev_cursor_id ?? 0;
   const hasMore =
@@ -205,7 +210,9 @@ export async function searchChatMessages({
     } satisfies CacheRequestConfig,
   );
   const data = unwrapResponse(response.data);
-  const messages = sortMessagesAsc(data.messages.map(mapMessage));
+  const messages = sortMessagesAsc(
+    data.messages.map((message) => mapMessage(message, displayName)),
+  );
   const nextCursorId = data.next_cursor_id ?? 0;
 
   return {

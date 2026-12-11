@@ -83,16 +83,26 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
   };
 
   return (
-    <div className="flex items-start space-x-3 mb-4">
-      <Avatar className="w-8 h-8 md:w-10 md:h-10 shrink-0">
-        <AvatarImage src={room.avatarUrl} alt={room.displayName} />
-        <AvatarFallback>{room.displayName.slice(0, 1) || "R"}</AvatarFallback>
-      </Avatar>
+    <div
+      className={`flex items-start space-x-3 mb-4 ${message.isSelf ? "justify-end" : ""}`}
+    >
+      {!message.isSelf && (
+        <Avatar className="w-8 h-8 md:w-10 md:h-10 shrink-0">
+          <AvatarImage src={room.avatarUrl} alt={room.displayName} />
+          <AvatarFallback>
+            {room.displayName.slice(0, 1) || "R"}
+          </AvatarFallback>
+        </Avatar>
+      )}
 
-      <div className="flex-1 max-w-[90%] md:max-w-[70%]">
-        <div className="flex items-center gap-2">
+      <div
+        className={`${message.isSelf ? "max-w-[90%] md:max-w-[70%] flex flex-col items-end" : "flex-1 max-w-[90%] md:max-w-[70%]"}`}
+      >
+        <div
+          className={`flex items-center gap-2 ${message.isSelf ? "justify-end" : ""}`}
+        >
           <span className="text-sm font-medium text-foreground">
-            {room.displayName}
+            {message.isSelf ? "我" : room.displayName}
           </span>
           <span className="text-xs text-muted-foreground/70">
             {formatTime(message.createdAt)}
@@ -113,7 +123,9 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
           )}
         </div>
 
-        <div className="w-fit bg-card rounded mt-2">
+        <div
+          className={`w-fit rounded mt-2 ${message.isSelf ? "bg-primary/10" : "bg-card"}`}
+        >
           {message.type === "text" && (
             <div className="px-3 py-2">
               <p className="text-sm whitespace-pre-wrap break-words">
