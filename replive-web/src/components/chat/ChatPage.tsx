@@ -1,4 +1,14 @@
-import { ArrowDownToLine, CalendarDays, Info, Search, SendIcon } from "lucide-react";
+import {
+  ArrowDownToLine,
+  CalendarDays,
+  Info,
+  ListFilter,
+  Search,
+  SendIcon,
+  Star,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import useChatStore from "@/stores/chat-store";
 import AboutDialog from "../about/AboutDialog";
@@ -19,6 +29,8 @@ const ChatPage = () => {
   const selectRoom = useChatStore((s) => s.selectRoom);
   const jumpToDate = useChatStore((s) => s.jumpToDate);
   const requestScrollToBottom = useChatStore((s) => s.requestScrollToBottom);
+  const messageFilter = useChatStore((s) => s.messageFilter);
+  const setMessageFilter = useChatStore((s) => s.setMessageFilter);
 
   // 搜索相关状态
   const isSearchMode = useChatStore((s) => s.searchQuery.length > 0);
@@ -184,6 +196,56 @@ const ChatPage = () => {
           </Button>
         </div>
       </header>
+
+      <fieldset
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b bg-background/90 px-3 py-2"
+      >
+        <legend className="sr-only">消息筛选</legend>
+        <Button
+          type="button"
+          variant={messageFilter === "all" ? "secondary" : "ghost"}
+          size="sm"
+          aria-pressed={messageFilter === "all"}
+          disabled={!selectedRoom}
+          onClick={() => setMessageFilter("all")}
+        >
+          <ListFilter className="h-4 w-4" />
+          全部
+        </Button>
+        <Button
+          type="button"
+          variant={messageFilter === "self" ? "secondary" : "ghost"}
+          size="sm"
+          aria-pressed={messageFilter === "self"}
+          disabled={!selectedRoom}
+          onClick={() => setMessageFilter("self")}
+        >
+          <UserRound className="h-4 w-4" />
+          我的消息
+        </Button>
+        <Button
+          type="button"
+          variant={messageFilter === "other" ? "secondary" : "ghost"}
+          size="sm"
+          aria-pressed={messageFilter === "other"}
+          disabled={!selectedRoom}
+          onClick={() => setMessageFilter("other")}
+        >
+          <UsersRound className="h-4 w-4" />
+          对方消息
+        </Button>
+        <Button
+          type="button"
+          variant={messageFilter === "starred" ? "secondary" : "ghost"}
+          size="sm"
+          aria-pressed={messageFilter === "starred"}
+          disabled={!selectedRoom}
+          onClick={() => setMessageFilter("starred")}
+        >
+          <Star className="h-4 w-4" />
+          星标消息
+        </Button>
+      </fieldset>
 
       {error && (
         <div className="border-b bg-destructive/10 px-4 py-2 text-sm text-destructive">

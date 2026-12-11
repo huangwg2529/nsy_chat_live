@@ -1,8 +1,14 @@
-import { Loader2 } from "lucide-react";
+import { format } from "date-fns";
+import { ArrowUpRight, Loader2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import useChatStore from "@/stores/chat-store";
-import type { ChatRoom } from "@/types/chat";
+import type {
+  ChatRoom,
+  Message,
+  MessageFilter,
+  MessageGroup,
+} from "@/types/chat";
 import DateBadge from "./DateBadge";
 import MessageBubble from "./MessageBubble";
 
@@ -17,6 +23,10 @@ const ChatList = () => {
   const messageGroups = useChatStore((state) => state.messageGroups);
   const searchQuery = useChatStore((state) => state.searchQuery);
   const searchResults = useChatStore((state) => state.searchResults);
+  const messageFilter = useChatStore((state) => state.messageFilter);
+  const favoriteMessagesByRoom = useChatStore(
+    (state) => state.favoriteMessagesByRoom,
+  );
   const hasMoreByRoom = useChatStore((state) => state.hasMoreByRoom);
   const hasNewerByRoom = useChatStore((state) => state.hasNewerByRoom);
   const isLoadingMessages = useChatStore((state) => state.isLoadingMessages);
@@ -30,13 +40,22 @@ const ChatList = () => {
   const clearJumpTarget = useChatStore((state) => state.clearJumpTarget);
 
   const selectedRoomKey = selectedRoom ? roomKey(selectedRoom) : "";
+  const roomFavorites = favoriteMessagesByRoom[selectedRoomKey] ?? {};
   const isSearchMode = searchQuery.length > 0;
+  const visibleMessageGroups = filterMessageGroups(
+    messageGroups,
+    messageFilter,
+    roomFavorites,
+  );
+  const visibleSearchResults = searchResults.filter((message) =>
+    matchesMessageFilter(message, messageFilter, roomFavorites),
+  );
   const hasMoreHistory =
-    !isSearchMode && selectedRoom
+    !isSearchMode && messageFilter !== "starred" && selectedRoom
       ? (hasMoreByRoom[selectedRoomKey] ?? false)
       : false;
   const hasNewerMessages =
-    !isSearchMode && selectedRoom
+    !isSearchMode && messageFilter !== "starred" && selectedRoom
       ? (hasNewerByRoom[selectedRoomKey] ?? false)
       : false;
 
@@ -145,22 +164,30 @@ const ChatList = () => {
     return (
       <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-thin">
         <div className="text-xs text-muted-foreground">
-          搜索结果来自后端。点击任意结果跳转到对应时间。
+          搜索结果来自后端。点击“跳转到消息”定位到对应时间。
         </div>
-        {searchResults.length === 0 ? (
+        {visibleSearchResults.length === 0 ? (
           <div className="py-10 text-center text-sm text-muted-foreground">
-            没有匹配结果
+            {searchResults.length === 0 ? "没有匹配结果" : "当前筛选下没有匹配结果"}
           </div>
         ) : (
-          searchResults.map((message) => (
-            <button
-              type="button"
+          visibleSearchResults.map((message) => (
+            <div
               key={message.id}
-              onClick={() => void jumpToMessage(message, selectedRoom)}
-              className="block w-full rounded-md text-left transition-colors hover:bg-accent/50"
+              className="rounded-md transition-colors hover:bg-accent/50"
             >
               <MessageBubble message={message} room={selectedRoom} />
-            </button>
+              <div className="flex justify-end px-2 pb-2">
+                <button
+                  type="button"
+                  onClick={() => void jumpToMessage(message, selectedRoom)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  跳转到消息
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           ))
         )}
       </div>
@@ -191,19 +218,25 @@ const ChatList = () => {
         </div>
       ) : (
         <div className="flex flex-col justify-end min-h-full">
-          {!hasMoreHistory && messageGroups.length > 0 && (
+          {!hasMoreHistory &&
+            messageFilter !== "starred" &&
+            visibleMessageGroups.length > 0 && (
             <div className="text-xs text-center text-muted-foreground py-4 opacity-50">
               没有更多历史记录了
             </div>
           )}
 
-          {messageGroups.length === 0 && (
+          {visibleMessageGroups.length === 0 && (
             <div className="py-10 text-center text-sm text-muted-foreground">
-              当前聊天对象暂无消息
+              {messageFilter === "starred"
+                ? "暂无星标消息"
+                : messageGroups.length === 0
+                  ? "当前聊天对象暂无消息"
+                  : "当前已加载的消息中没有匹配项"}
             </div>
           )}
 
-          {messageGroups.map((group) => (
+          {visibleMessageGroups.map((group) => (
             <div key={group.date}>
               <div className="sticky top-0 z-10 flex justify-center mb-4 py-2 pointer-events-none">
                 <span className="pointer-events-auto">
@@ -235,6 +268,20 @@ const ChatList = () => {
               </button>
             </div>
           )}
+
+          {(messageFilter === "self" || messageFilter === "other") &&
+            hasMoreHistory && (
+              <button
+                type="button"
+                onClick={() => void loadOlderMessages(selectedRoom)}
+                disabled={isLoadingMore}
+                className="mx-auto my-3 rounded-md px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+              >
+                {isLoadingMore
+                  ? "正在加载历史消息..."
+                  : "继续加载历史消息以筛选"}
+              </button>
+            )}
         </div>
       )}
     </div>
@@ -243,6 +290,53 @@ const ChatList = () => {
 
 function roomKey(room: ChatRoom) {
   return room.chatRoomId || room.displayName;
+}
+
+function matchesMessageFilter(
+  message: Message,
+  filter: MessageFilter,
+  favorites: Record<string, Message>,
+) {
+  if (filter === "self") return message.isSelf;
+  if (filter === "other") return !message.isSelf;
+  if (filter === "starred") return Boolean(favorites[message.id]);
+  return true;
+}
+
+function filterMessageGroups(
+  groups: MessageGroup[],
+  filter: MessageFilter,
+  favorites: Record<string, Message>,
+): MessageGroup[] {
+  if (filter === "starred") {
+    const starredMessages = Object.values(favorites).sort(
+      (a, b) => a.backendId - b.backendId,
+    );
+    return groupMessagesByDate(starredMessages);
+  }
+
+  return groups
+    .map((group) => ({
+      ...group,
+      messages: group.messages.filter((message) =>
+        matchesMessageFilter(message, filter, favorites),
+      ),
+    }))
+    .filter((group) => group.messages.length > 0);
+}
+
+function groupMessagesByDate(messages: Message[]): MessageGroup[] {
+  const groups: MessageGroup[] = [];
+  for (const message of messages) {
+    const date = format(new Date(message.createdAt), "yyyy-MM-dd");
+    const currentGroup = groups[groups.length - 1];
+    if (currentGroup?.date === date) {
+      currentGroup.messages.push(message);
+    } else {
+      groups.push({ date, messages: [message] });
+    }
+  }
+  return groups;
 }
 
 export default ChatList;

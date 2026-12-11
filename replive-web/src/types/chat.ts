@@ -23,6 +23,8 @@ export interface Message {
   mediaUrl?: string;
 }
 
+export type MessageFilter = "all" | "self" | "other" | "starred";
+
 export interface MessageGroup {
   date: string;
   messages: Message[];

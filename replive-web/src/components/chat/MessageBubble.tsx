@@ -1,6 +1,7 @@
 /** biome-ignore-all lint/a11y/useMediaCaption: 233 */
 import { format } from "date-fns";
-import { Languages, Loader2 } from "lucide-react";
+import { Languages, Loader2, Star } from "lucide-react";
+import type { MouseEvent } from "react";
 import { useState } from "react";
 import useChatStore from "@/stores/chat-store";
 import type { ChatRoom, Message } from "../../types/chat";
@@ -18,12 +19,18 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
     (state) => state.translationByMessageId[message.id],
   );
   const toggleTranslation = useChatStore((state) => state.toggleTranslation);
+  const toggleFavorite = useChatStore((state) => state.toggleFavorite);
+  const roomKey = room.chatRoomId || room.displayName;
+  const isFavorited = useChatStore((state) =>
+    Boolean(state.favoriteMessagesByRoom[roomKey]?.[message.id]),
+  );
 
   const formatTime = (date: string) => {
     return format(new Date(date), "yyyy-MM-dd HH:mm:ss");
   };
 
-  const handleMediaClick = () => {
+  const handleMediaClick = (event: MouseEvent) => {
+    event.stopPropagation();
     setIsMediaDialogOpen(true);
   };
 
@@ -110,9 +117,13 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
           {message.type === "text" && message.content.trim() && (
             <button
               type="button"
-              onClick={() => void toggleTranslation(message)}
+              onClick={(event) => {
+                event.stopPropagation();
+                void toggleTranslation(message);
+              }}
               className="text-muted-foreground/70 hover:text-foreground transition-colors"
               title={translation?.visible ? "隐藏翻译" : "翻译"}
+              aria-label={translation?.visible ? "隐藏翻译" : "翻译"}
             >
               {translation?.loading ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -121,6 +132,21 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
               )}
             </button>
           )}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleFavorite(message, room);
+            }}
+            className={`transition-colors ${isFavorited ? "text-amber-500 hover:text-amber-600" : "text-muted-foreground/70 hover:text-foreground"}`}
+            title={isFavorited ? "取消星标" : "添加星标"}
+            aria-label={isFavorited ? "取消星标" : "添加星标"}
+            aria-pressed={isFavorited}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${isFavorited ? "fill-current" : ""}`}
+            />
+          </button>
         </div>
 
         <div
