@@ -43,7 +43,7 @@ func runOfflineWeb() error {
 	}
 	dir := filepath.Dir(executable)
 	dbPath := flag.String("db", filepath.Join(dir, "sqlite.db"), "SQLite 归档路径")
-	mediaPath := flag.String("media", filepath.Join(dir, "media"), "媒体归档目录")
+	mediaPath := flag.String("media", "", "媒体归档目录（默认读取同目录 config.yaml 的 media_path_win）")
 	port := flag.Int("port", 5174, "本地 Web 端口")
 	noOpen := flag.Bool("no-open", false, "启动后不自动打开浏览器")
 	flag.Parse()
@@ -51,11 +51,29 @@ func runOfflineWeb() error {
 	if *port < 1 || *port > 65535 {
 		return fmt.Errorf("端口必须在 1 到 65535 之间")
 	}
+	configPath := filepath.Join(dir, "config.yaml")
+	if _, err := os.Stat(configPath); err == nil {
+		if err := config.LoadConfig(configPath); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	mediaRoot := *mediaPath
+	if mediaRoot == "" {
+		mediaRoot = config.GetMediaPath()
+		if mediaRoot == "" {
+			mediaRoot = filepath.Join(dir, "media")
+		}
+	}
+	if !filepath.IsAbs(mediaRoot) {
+		mediaRoot = filepath.Join(dir, mediaRoot)
+	}
 	if err := dal.OpenArchiveDB(*dbPath); err != nil {
 		return fmt.Errorf("打开归档数据库 %s: %w", *dbPath, err)
 	}
 	defer dal.CloseDB()
-	config.SetMediaPath(*mediaPath)
+	config.SetMediaPath(filepath.Clean(mediaRoot))
 
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	h := server.New(server.WithHostPorts(address))
