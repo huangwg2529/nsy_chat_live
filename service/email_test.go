@@ -24,23 +24,20 @@ func TestBuildMediaEmailInfosWithSmallAttachment(t *testing.T) {
 	}
 
 	infos := buildMediaEmailInfos(msg, "ctx")
-	if len(infos) != 2 {
-		t.Fatalf("len(infos) = %d, want 2", len(infos))
+	if len(infos) != 1 {
+		t.Fatalf("len(infos) = %d, want 1", len(infos))
 	}
-	if infos[0].FilePath != "" {
-		t.Fatalf("summary email should not contain attachment, got %q", infos[0].FilePath)
+	if infos[0].FilePath != filePath {
+		t.Fatalf("email FilePath = %q, want %q", infos[0].FilePath, filePath)
 	}
-	if infos[1].FilePath != filePath {
-		t.Fatalf("attachment email FilePath = %q, want %q", infos[1].FilePath, filePath)
-	}
-	if !strings.Contains(infos[0].Title, "[URL]") {
-		t.Fatalf("summary email title = %q", infos[0].Title)
-	}
-	if !strings.Contains(infos[1].Title, "[附件]") {
-		t.Fatalf("attachment email title = %q", infos[1].Title)
+	if strings.Contains(infos[0].Title, "[URL]") || strings.Contains(infos[0].Title, "[附件]") {
+		t.Fatalf("email title should not contain split markers, got %q", infos[0].Title)
 	}
 	if !strings.Contains(infos[0].Content, "原始URL: https://example.com/image.jpeg") {
-		t.Fatalf("summary email content = %q", infos[0].Content)
+		t.Fatalf("email content = %q", infos[0].Content)
+	}
+	if !strings.Contains(infos[0].Content, "上下文:\nctx") {
+		t.Fatalf("email content should contain context, got %q", infos[0].Content)
 	}
 }
 
@@ -58,13 +55,13 @@ func TestBuildMediaEmailInfosAlwaysReturnsAttachmentEmail(t *testing.T) {
 	}
 
 	infos := buildMediaEmailInfos(msg, "ctx")
-	if len(infos) != 2 {
-		t.Fatalf("len(infos) = %d, want 2", len(infos))
+	if len(infos) != 1 {
+		t.Fatalf("len(infos) = %d, want 1", len(infos))
 	}
-	if infos[1].FilePath != filePath {
-		t.Fatalf("attachment email FilePath = %q, want %q", infos[1].FilePath, filePath)
+	if infos[0].FilePath != filePath {
+		t.Fatalf("email FilePath = %q, want %q", infos[0].FilePath, filePath)
 	}
 	if !strings.Contains(infos[0].Content, "原始URL: https://example.com/video.mp4") {
-		t.Fatalf("summary email content = %q", infos[0].Content)
+		t.Fatalf("email content = %q", infos[0].Content)
 	}
 }

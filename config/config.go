@@ -2,8 +2,6 @@ package config
 
 import (
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"replive/utils"
@@ -20,37 +18,19 @@ const (
 )
 
 type Config struct {
-	Proxy struct {
-		Host string `yaml:"host"`
-		Port int    `yaml:"port"`
-	} `yaml:"proxy"`
-	LoginProvider  string `yaml:"login_provider"`
-	LoginPageURL   string `yaml:"login_page_url"`
-	RefreshToken   string `yaml:"refresh_token"`
-	FfmpegPath     string `yaml:"ffmpeg_path"`
-	MediaPathWin   string `yaml:"media_path_win"`
-	MediaPathLinux string `yaml:"media_path_linux"`
+	Proxy          ProxyConfig `yaml:"proxy"`
+	LoginProvider  string      `yaml:"login_provider"`
+	LoginPageURL   string      `yaml:"login_page_url"`
+	RefreshToken   string      `yaml:"refresh_token"`
+	FfmpegPath     string      `yaml:"ffmpeg_path"`
+	MediaPathWin   string      `yaml:"media_path_win"`
+	MediaPathLinux string      `yaml:"media_path_linux"`
 	Email          struct {
 		SmtpHost string `yaml:"smtp_host"`
 		Sender   string `yaml:"sender"`
 		AuthCode string `yaml:"auth_code"`
 		Receiver string `yaml:"receiver"`
 	} `yaml:"email"`
-	ScheduledChatMessage struct {
-		Enabled     bool   `yaml:"enabled"`
-		DisplayName string `yaml:"display_name"`
-		UserID      string `yaml:"user_id"`
-		ChatRoomID  string `yaml:"chat_room_id"`
-		Content     string `yaml:"content"`
-		Card        struct {
-			Enabled     bool   `yaml:"enabled"`
-			DisplayName string `yaml:"display_name"`
-			UserID      string `yaml:"user_id"`
-			LiveID      string `yaml:"live_id"`
-			Content     string `yaml:"content"`
-			CoinAmount  int64  `yaml:"coin_amount"`
-		} `yaml:"card"`
-	} `yaml:"scheduled_chat_message"`
 }
 
 var (
@@ -105,30 +85,16 @@ func GetMediaPath() string {
 	return mediaPath
 }
 
+func SetMediaPath(path string) {
+	mediaPath = path
+}
+
 func GetLivePath() string {
 	return GetMediaPath() + "/live"
 }
 
 func GetLiveMonthPath(t time.Time) string {
 	return filepath.Join(GetLivePath(), t.Format("2006"), t.Format("01"))
-}
-
-func ConfigProxyURL() *url.URL {
-	proxyHost := strings.TrimSpace(Conf.Proxy.Host)
-	if proxyHost == "" || proxyHost == "0" || Conf.Proxy.Port <= 0 {
-		return nil
-	}
-	return &url.URL{
-		Scheme: "http",
-		Host:   fmt.Sprintf("%s:%d", proxyHost, Conf.Proxy.Port),
-	}
-}
-
-func ProxyFromEnvironmentOrConfig(req *http.Request) (*url.URL, error) {
-	if proxyURL, err := http.ProxyFromEnvironment(req); err != nil || proxyURL != nil {
-		return proxyURL, err
-	}
-	return ConfigProxyURL(), nil
 }
 
 func IsGoogleLoginProvider() bool {

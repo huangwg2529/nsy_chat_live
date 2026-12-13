@@ -2,6 +2,10 @@ package dal
 
 import (
 	"context"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,6 +60,34 @@ func InitDB() error {
 		hlog.Errorf("createTable err: %v", err)
 		return err
 	}
+	return nil
+}
+
+func OpenArchiveDB(filename string) error {
+	absolute, err := filepath.Abs(filename)
+	if err != nil {
+		return err
+	}
+	uriPath := filepath.ToSlash(absolute)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	dsn := (&url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=ro"}).String()
+	archive, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger: &DLog{hlog.DefaultLogger()},
+	})
+	if err != nil {
+		return err
+	}
+	for _, table := range []string{ChatRoom{}.TableName(), ChatMessage{}.TableName()} {
+		if !archive.Migrator().HasTable(table) {
+			if conn, err := archive.DB(); err == nil {
+				_ = conn.Close()
+			}
+			return fmt.Errorf("归档数据库缺少 %s 表", table)
+		}
+	}
+	db = archive
 	return nil
 }
 

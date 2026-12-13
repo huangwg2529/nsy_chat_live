@@ -40,6 +40,9 @@ func startFfmpegWatcher() {
 		hlog.Infof("ffmpeg path: %s, Starting ffmpeg watcher...", ffmpegPath)
 		go func() {
 			for nsyLiveInfo := range liveRecordChannel {
+				if !time.Now().Before(upstreamCutoff) {
+					return
+				}
 				hlog.Info("start, receive")
 				if err := startFfmpegRecord(nsyLiveInfo); err != nil {
 					hlog.Errorf("Error starting ffmpeg record: %v", err)
@@ -121,6 +124,11 @@ func startFfmpegRecord(nsyLiveInfo *NsyLiveInfo) error {
 				hlog.Infof("[%s] 录制结束:", outputFile)
 				if err != nil {
 					hlog.Errorf("[%s] 录制错误: %v", outputFile, err)
+				}
+				if !time.Now().Before(upstreamCutoff) {
+					knownLives.Delete(liveRecordKey(nsyLiveInfo))
+					sendLiveEndEmail(nsyLiveInfo.Name, outputFile)
+					return
 				}
 				nextInfo, stillLive, checkErr := getResumeLiveInfo(nsyLiveInfo)
 				if checkErr != nil {

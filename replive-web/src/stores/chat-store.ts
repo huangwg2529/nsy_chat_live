@@ -1,17 +1,10 @@
 import { format } from "date-fns";
 import { create } from "zustand";
-import type {
-  ChatRoom,
-  ChatStats,
-  Message,
-  MessageGroup,
-  TranslationState,
-} from "../types/chat";
+import type { ChatRoom, ChatStats, Message, MessageGroup } from "../types/chat";
 import {
   fetchChatMessages,
   fetchChatRooms,
   searchChatMessages,
-  translateText,
 } from "../utils/fetch-data";
 
 const PAGE_SIZE = 30;
@@ -35,7 +28,6 @@ interface ChatState {
   isSearching: boolean;
   error: string | null;
   stats: ChatStats | null;
-  translationByMessageId: Record<string, TranslationState>;
   jumpTargetMessageId: string | null;
   scrollToBottomToken: number;
 
@@ -46,7 +38,6 @@ interface ChatState {
   loadNewerMessages: (room?: ChatRoom) => Promise<void>;
   jumpToDate: (date: string, room?: ChatRoom) => Promise<void>;
   jumpToMessage: (message: Message, room?: ChatRoom) => Promise<void>;
-  toggleTranslation: (message: Message) => Promise<void>;
   setSearchQuery: (query: string) => void;
   setSelectedDate: (date: Date | null) => void;
   setError: (error: string | null) => void;
@@ -57,7 +48,7 @@ interface ChatState {
 }
 
 function roomKey(room: ChatRoom) {
-  return room.chatRoomId || room.displayName;
+  return `${room.userId || "unknown"}:${room.chatRoomId || room.displayName}`;
 }
 
 function selectedMessages(state: ChatState) {
@@ -171,7 +162,6 @@ const useChatStore = create<ChatState>((set, get) => ({
   isSearching: false,
   error: null,
   stats: null,
-  translationByMessageId: {},
   jumpTargetMessageId: null,
   scrollToBottomToken: 0,
 
@@ -201,6 +191,7 @@ const useChatStore = create<ChatState>((set, get) => ({
       selectedRoom: room,
       searchQuery: "",
       searchResults: [],
+      isSearching: false,
       messageGroups: groupMessagesByDate(state.messagesByRoom[key] ?? []),
       stats: generateStats(state.messagesByRoom[key] ?? []),
       error: null,
@@ -219,6 +210,8 @@ const useChatStore = create<ChatState>((set, get) => ({
     try {
       const page = await fetchChatMessages({
         displayName: targetRoom.displayName,
+        userId: targetRoom.userId,
+        chatRoomId: targetRoom.chatRoomId,
         pageSize: PAGE_SIZE,
       });
       const key = roomKey(targetRoom);
@@ -276,6 +269,8 @@ const useChatStore = create<ChatState>((set, get) => ({
     try {
       const page = await fetchChatMessages({
         displayName: targetRoom.displayName,
+        userId: targetRoom.userId,
+        chatRoomId: targetRoom.chatRoomId,
         cursorId,
         pageSize: PAGE_SIZE,
       });
@@ -286,7 +281,10 @@ const useChatStore = create<ChatState>((set, get) => ({
           ...state,
           messagesByRoom: {
             ...state.messagesByRoom,
-            [key]: uniqueSortedMessages([...page.messages, ...existingMessages]),
+            [key]: uniqueSortedMessages([
+              ...page.messages,
+              ...existingMessages,
+            ]),
           },
           cursorByRoom: {
             ...state.cursorByRoom,
@@ -325,6 +323,8 @@ const useChatStore = create<ChatState>((set, get) => ({
     try {
       const page = await fetchChatMessages({
         displayName: targetRoom.displayName,
+        userId: targetRoom.userId,
+        chatRoomId: targetRoom.chatRoomId,
         cursorId,
         direction: "newer",
         pageSize: PAGE_SIZE,
@@ -336,7 +336,10 @@ const useChatStore = create<ChatState>((set, get) => ({
           ...state,
           messagesByRoom: {
             ...state.messagesByRoom,
-            [key]: uniqueSortedMessages([...existingMessages, ...page.messages]),
+            [key]: uniqueSortedMessages([
+              ...existingMessages,
+              ...page.messages,
+            ]),
           },
           newerCursorByRoom: {
             ...state.newerCursorByRoom,
@@ -374,6 +377,8 @@ const useChatStore = create<ChatState>((set, get) => ({
     try {
       const page = await fetchChatMessages({
         displayName: targetRoom.displayName,
+        userId: targetRoom.userId,
+        chatRoomId: targetRoom.chatRoomId,
         date,
         direction: "around",
         pageSize: PAGE_SIZE,
@@ -429,6 +434,8 @@ const useChatStore = create<ChatState>((set, get) => ({
     try {
       const page = await fetchChatMessages({
         displayName: targetRoom.displayName,
+        userId: targetRoom.userId,
+        chatRoomId: targetRoom.chatRoomId,
         anchorId: message.backendId,
         direction: "around",
         pageSize: PAGE_SIZE,
@@ -477,73 +484,6 @@ const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  toggleTranslation: async (message) => {
-    const key = message.id;
-    const current = get().translationByMessageId[key];
-
-    if (message.type !== "text" || !message.content.trim()) return;
-    if (current?.loading) return;
-    if (current?.text && current.visible) {
-      set((state) => ({
-        translationByMessageId: {
-          ...state.translationByMessageId,
-          [key]: {
-            ...current,
-            visible: false,
-          },
-        },
-      }));
-      return;
-    }
-    if (current?.text && !current.visible) {
-      set((state) => ({
-        translationByMessageId: {
-          ...state.translationByMessageId,
-          [key]: {
-            ...current,
-            visible: true,
-          },
-        },
-      }));
-      return;
-    }
-
-    set((state) => ({
-      translationByMessageId: {
-        ...state.translationByMessageId,
-        [key]: {
-          loading: true,
-          visible: true,
-        },
-      },
-    }));
-
-    try {
-      const translatedText = await translateText({ text: message.content });
-      set((state) => ({
-        translationByMessageId: {
-          ...state.translationByMessageId,
-          [key]: {
-            text: translatedText,
-            loading: false,
-            visible: true,
-          },
-        },
-      }));
-    } catch (error) {
-      set((state) => ({
-        translationByMessageId: {
-          ...state.translationByMessageId,
-          [key]: {
-            error: error instanceof Error ? error.message : "翻译失败",
-            loading: false,
-            visible: true,
-          },
-        },
-      }));
-    }
-  },
-
   setSearchQuery: (query) => {
     set({
       searchQuery: query,
@@ -562,15 +502,26 @@ const useChatStore = create<ChatState>((set, get) => ({
       return;
     }
 
+    const requestRoomKey = roomKey(targetRoom);
     set({ isSearching: true, error: null, searchQuery: keyword });
     try {
       const page = await searchChatMessages({
         displayName: targetRoom.displayName,
+        userId: targetRoom.userId,
+        chatRoomId: targetRoom.chatRoomId,
         keyword,
         pageSize: 50,
       });
+      const selectedRoom = get().selectedRoom;
+      if (!selectedRoom || roomKey(selectedRoom) !== requestRoomKey) {
+        return;
+      }
       set({ searchResults: page.messages, isSearching: false });
     } catch (error) {
+      const selectedRoom = get().selectedRoom;
+      if (!selectedRoom || roomKey(selectedRoom) !== requestRoomKey) {
+        return;
+      }
       set({
         error: error instanceof Error ? error.message : "搜索消息失败",
         isSearching: false,

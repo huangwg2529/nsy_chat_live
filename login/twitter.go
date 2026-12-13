@@ -67,7 +67,7 @@ func RunTwitterLogin(configPath string, options Options) error {
 	}
 
 	fmt.Println("Opening Twitter/X login in browser...")
-	if err := openBrowser(loginURL); err != nil {
+	if err := OpenBrowser(loginURL); err != nil {
 		fmt.Println("Open this URL manually:")
 		fmt.Println(loginURL)
 	}

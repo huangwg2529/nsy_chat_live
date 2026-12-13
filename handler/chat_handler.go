@@ -4,10 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"mime"
-	"net/http"
-	"os"
-	"path/filepath"
+	"net/url"
 	"replive/dal"
 	"strconv"
 	"strings"
@@ -26,8 +23,20 @@ func HandleGetChatRooms(ctx context.Context, c *app.RequestContext) {
 		c.JSON(consts.StatusOK, BadResp(err.Error()))
 		return
 	}
-	resp.Data = rooms
+	localRooms := make([]ChatRoomDTO, 0, len(rooms))
+	for _, room := range rooms {
+		localRooms = append(localRooms, ChatRoomDTO{
+			ChatRoom:       room,
+			AvatarLocalURL: "/api/chat/rooms/" + url.PathEscape(room.ChatRoomId) + "/avatar",
+		})
+	}
+	resp.Data = localRooms
 	c.JSON(consts.StatusOK, resp)
+}
+
+type ChatRoomDTO struct {
+	*dal.ChatRoom
+	AvatarLocalURL string `json:"avatar_local_url"`
 }
 
 type ChatMessageDTO struct {
@@ -40,8 +49,11 @@ type ChatMessageDTO struct {
 	Content       string `json:"content"`
 	ImageUrl      string `json:"image_url"`
 	VideoUrl      string `json:"video_url"`
+	ImageLocalUrl string `json:"image_local_url"`
+	VideoLocalUrl string `json:"video_local_url"`
 	TimeStr       string `json:"time_str"`
 	SendTime      int64  `json:"send_time"`
+	IsSelf        bool   `json:"is_self"`
 }
 
 type GetChatMessagesResp struct {
@@ -56,6 +68,8 @@ type GetChatMessagesResp struct {
 
 func HandleGetChatMessages(ctx context.Context, c *app.RequestContext) {
 	displayName := strings.TrimSpace(string(c.Query("display_name")))
+	queryUserID := strings.TrimSpace(string(c.Query("user_id")))
+	queryChatRoomID := strings.TrimSpace(string(c.Query("chat_room_id")))
 	direction := strings.TrimSpace(string(c.Query("direction")))
 	date := strings.TrimSpace(string(c.Query("date")))
 
@@ -86,11 +100,11 @@ func HandleGetChatMessages(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	if displayName == "" {
+	if displayName == "" && (queryUserID == "" || queryChatRoomID == "") {
 		c.JSON(consts.StatusOK, BadResp("display_name 或 (user_id + chat_room_id) 不能为空"))
 		return
 	}
-	room, err := findChatRoom(displayName)
+	room, err := findChatRoom(queryUserID, queryChatRoomID, displayName)
 	if err != nil {
 		c.JSON(consts.StatusOK, BadResp(err.Error()))
 		return
@@ -104,7 +118,7 @@ func HandleGetChatMessages(ctx context.Context, c *app.RequestContext) {
 	chatRoomID := room.ChatRoomId
 
 	if date != "" && anchorID == 0 {
-		anchorID, err = findFirstMessageIDByDate(userID, chatRoomID, msgType, date)
+		anchorID, err = findFirstMessageIDByDate(chatRoomID, msgType, date)
 		if err != nil {
 			c.JSON(consts.StatusOK, BadResp(err.Error()))
 			return
@@ -118,14 +132,14 @@ func HandleGetChatMessages(ctx context.Context, c *app.RequestContext) {
 		direction = "around"
 	}
 
-	msgs, hasOlder, hasNewer, err := queryChatMessages(userID, chatRoomID, msgType, cursorID, anchorID, pageSize, direction)
+	msgs, hasOlder, hasNewer, err := queryChatMessages(chatRoomID, msgType, cursorID, anchorID, pageSize, direction)
 	if err != nil {
 		hlog.Errorf("query chat_messages failed, uid=%s room=%s err=%v", userID, chatRoomID, err)
 		c.JSON(consts.StatusOK, BadResp(err.Error()))
 		return
 	}
 
-	respMsgs, prevCursor, nextCursor := buildChatMessageResp(msgs)
+	respMsgs, prevCursor, nextCursor := buildChatMessageResp(msgs, room.DisplayName)
 	c.JSON(consts.StatusOK, &Resp{Data: &GetChatMessagesResp{
 		Messages:     respMsgs,
 		NextCursorId: nextCursor,
@@ -139,9 +153,11 @@ func HandleGetChatMessages(ctx context.Context, c *app.RequestContext) {
 
 func HandleSearchChatMessages(ctx context.Context, c *app.RequestContext) {
 	displayName := strings.TrimSpace(string(c.Query("display_name")))
+	queryUserID := strings.TrimSpace(string(c.Query("user_id")))
+	queryChatRoomID := strings.TrimSpace(string(c.Query("chat_room_id")))
 	keyword := strings.TrimSpace(string(c.Query("keyword")))
-	if displayName == "" {
-		c.JSON(consts.StatusOK, BadResp("display_name 不能为空"))
+	if displayName == "" && (queryUserID == "" || queryChatRoomID == "") {
+		c.JSON(consts.StatusOK, BadResp("display_name 或 (user_id + chat_room_id) 不能为空"))
 		return
 	}
 	if keyword == "" {
@@ -166,7 +182,7 @@ func HandleSearchChatMessages(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 
-	room, err := findChatRoom(displayName)
+	room, err := findChatRoom(queryUserID, queryChatRoomID, displayName)
 	if err != nil {
 		c.JSON(consts.StatusOK, BadResp(err.Error()))
 		return
@@ -177,7 +193,7 @@ func HandleSearchChatMessages(ctx context.Context, c *app.RequestContext) {
 	}
 
 	query := dal.ReadDB().Table(dal.ChatMessage{}.TableName()).
-		Where("user_id = ? AND chat_room_id = ? AND content LIKE ?", room.UserId, room.ChatRoomId, "%"+keyword+"%")
+		Where("chat_room_id = ? AND content LIKE ?", room.ChatRoomId, "%"+keyword+"%")
 	if cursorID > 0 {
 		query = query.Where("id < ?", cursorID)
 	}
@@ -192,7 +208,7 @@ func HandleSearchChatMessages(ctx context.Context, c *app.RequestContext) {
 		msgs = msgs[:pageSize]
 	}
 
-	respMsgs, _, nextCursor := buildChatMessageResp(msgs)
+	respMsgs, _, nextCursor := buildChatMessageResp(msgs, room.DisplayName)
 	c.JSON(consts.StatusOK, &Resp{Data: &GetChatMessagesResp{
 		Messages:     respMsgs,
 		NextCursorId: nextCursor,
@@ -201,27 +217,30 @@ func HandleSearchChatMessages(ctx context.Context, c *app.RequestContext) {
 	}})
 }
 
-func findChatRoom(displayName string) (dal.ChatRoom, error) {
+func findChatRoom(userID string, chatRoomID string, displayName string) (dal.ChatRoom, error) {
 	var room dal.ChatRoom
-	err := dal.ReadDB().Table(dal.ChatRoom{}.TableName()).
-		Where("display_name = ?", displayName).
-		Limit(1).
-		Find(&room).Error
+	query := dal.ReadDB().Table(dal.ChatRoom{}.TableName())
+	if userID != "" && chatRoomID != "" {
+		query = query.Where("user_id = ? AND chat_room_id = ?", userID, chatRoomID)
+	} else {
+		query = query.Where("display_name = ?", displayName)
+	}
+	err := query.Limit(1).Find(&room).Error
 	if err != nil {
-		hlog.Errorf("query chat_room failed, display_name=%s, err=%v", displayName, err)
+		hlog.Errorf("query chat_room failed, user_id=%s chat_room_id=%s display_name=%s err=%v", userID, chatRoomID, displayName, err)
 		return room, err
 	}
 	return room, nil
 }
 
-func findFirstMessageIDByDate(userID string, chatRoomID string, msgType int32, date string) (int64, error) {
+func findFirstMessageIDByDate(chatRoomID string, msgType int32, date string) (int64, error) {
 	start, err := time.ParseInLocation("2006-01-02", date, time.Local)
 	if err != nil {
 		return 0, fmt.Errorf("date 参数非法，应为 yyyy-MM-dd: %v", err)
 	}
 	end := start.Add(24 * time.Hour)
 
-	query := baseMessageQuery(userID, chatRoomID, msgType).
+	query := baseMessageQuery(chatRoomID, msgType).
 		Where("send_time >= ? AND send_time < ?", start.Unix(), end.Unix())
 	var msg dal.ChatMessage
 	if err := query.Order("send_time asc, id asc").Limit(1).Find(&msg).Error; err != nil {
@@ -230,9 +249,9 @@ func findFirstMessageIDByDate(userID string, chatRoomID string, msgType int32, d
 	return msg.Id, nil
 }
 
-func queryChatMessages(userID string, chatRoomID string, msgType int32, cursorID int64, anchorID int64, pageSize int32, direction string) ([]dal.ChatMessage, bool, bool, error) {
+func queryChatMessages(chatRoomID string, msgType int32, cursorID int64, anchorID int64, pageSize int32, direction string) ([]dal.ChatMessage, bool, bool, error) {
 	limit := int(pageSize) + 1
-	query := baseMessageQuery(userID, chatRoomID, msgType)
+	query := baseMessageQuery(chatRoomID, msgType)
 
 	switch direction {
 	case "newer":
@@ -247,7 +266,7 @@ func queryChatMessages(userID string, chatRoomID string, msgType int32, cursorID
 		if hasNewer {
 			msgs = msgs[:pageSize]
 		}
-		hasOlder, err := hasMessageBefore(userID, chatRoomID, msgType, minMessageID(msgs))
+		hasOlder, err := hasMessageBefore(chatRoomID, msgType, minMessageID(msgs))
 		return msgs, hasOlder, hasNewer, err
 	case "around":
 		if anchorID <= 0 {
@@ -261,7 +280,7 @@ func queryChatMessages(userID string, chatRoomID string, msgType int32, cursorID
 		if hasNewer {
 			msgs = msgs[:pageSize]
 		}
-		hasOlder, err := hasMessageBefore(userID, chatRoomID, msgType, minMessageID(msgs))
+		hasOlder, err := hasMessageBefore(chatRoomID, msgType, minMessageID(msgs))
 		return msgs, hasOlder, hasNewer, err
 	default:
 		if cursorID > 0 {
@@ -275,26 +294,26 @@ func queryChatMessages(userID string, chatRoomID string, msgType int32, cursorID
 		if hasOlder {
 			msgs = msgs[:pageSize]
 		}
-		hasNewer, err := hasMessageAfter(userID, chatRoomID, msgType, maxMessageID(msgs))
+		hasNewer, err := hasMessageAfter(chatRoomID, msgType, maxMessageID(msgs))
 		return msgs, hasOlder, hasNewer, err
 	}
 }
 
-func baseMessageQuery(userID string, chatRoomID string, msgType int32) *gorm.DB {
+func baseMessageQuery(chatRoomID string, msgType int32) *gorm.DB {
 	query := dal.ReadDB().Table(dal.ChatMessage{}.TableName()).
-		Where("user_id = ? AND chat_room_id = ?", userID, chatRoomID)
+		Where("chat_room_id = ?", chatRoomID)
 	if msgType != 0 {
 		query = query.Where("msg_type = ?", msgType)
 	}
 	return query
 }
 
-func hasMessageBefore(userID string, chatRoomID string, msgType int32, id int64) (bool, error) {
+func hasMessageBefore(chatRoomID string, msgType int32, id int64) (bool, error) {
 	if id <= 0 {
 		return false, nil
 	}
 	var msg dal.ChatMessage
-	err := baseMessageQuery(userID, chatRoomID, msgType).
+	err := baseMessageQuery(chatRoomID, msgType).
 		Where("id < ?", id).
 		Order("id desc").
 		Limit(1).
@@ -302,12 +321,12 @@ func hasMessageBefore(userID string, chatRoomID string, msgType int32, id int64)
 	return msg.Id > 0, err
 }
 
-func hasMessageAfter(userID string, chatRoomID string, msgType int32, id int64) (bool, error) {
+func hasMessageAfter(chatRoomID string, msgType int32, id int64) (bool, error) {
 	if id <= 0 {
 		return false, nil
 	}
 	var msg dal.ChatMessage
-	err := baseMessageQuery(userID, chatRoomID, msgType).
+	err := baseMessageQuery(chatRoomID, msgType).
 		Where("id > ?", id).
 		Order("id asc").
 		Limit(1).
@@ -315,15 +334,15 @@ func hasMessageAfter(userID string, chatRoomID string, msgType int32, id int64) 
 	return msg.Id > 0, err
 }
 
-func buildChatMessageResp(msgs []dal.ChatMessage) ([]*ChatMessageDTO, int64, int64) {
+func buildChatMessageResp(msgs []dal.ChatMessage, roomDisplayName string) ([]*ChatMessageDTO, int64, int64) {
 	respMsgs := make([]*ChatMessageDTO, 0, len(msgs))
 	for i := range msgs {
-		respMsgs = append(respMsgs, chatMessageDTO(msgs[i]))
+		respMsgs = append(respMsgs, chatMessageDTO(msgs[i], roomDisplayName))
 	}
 	return respMsgs, minMessageID(msgs), maxMessageID(msgs)
 }
 
-func chatMessageDTO(m dal.ChatMessage) *ChatMessageDTO {
+func chatMessageDTO(m dal.ChatMessage, roomDisplayName string) *ChatMessageDTO {
 	return &ChatMessageDTO{
 		Id:            m.Id,
 		UserId:        m.UserId,
@@ -334,8 +353,11 @@ func chatMessageDTO(m dal.ChatMessage) *ChatMessageDTO {
 		Content:       m.Content,
 		ImageUrl:      m.ImageUrl,
 		VideoUrl:      m.VideoUrl,
+		ImageLocalUrl: localMediaURL(m.ChatMessageId, m.ImagePath, ".image"),
+		VideoLocalUrl: localMediaURL(m.ChatMessageId, m.VideoPath, ".mp4"),
 		TimeStr:       m.TimeStr,
 		SendTime:      m.SendTime,
+		IsSelf:        strings.TrimSpace(m.DisplayName) != strings.TrimSpace(roomDisplayName),
 	}
 }
 
@@ -392,20 +414,7 @@ func HandleGetChatMedia(ctx context.Context, c *app.RequestContext) {
 		_, _ = c.Write([]byte("media not found"))
 		return
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		c.SetStatusCode(consts.StatusNotFound)
-		_, _ = c.Write([]byte("read media failed"))
-		return
-	}
-
-	ct := mime.TypeByExtension(filepath.Ext(path))
-	if ct == "" {
-		ct = http.DetectContentType(data)
-	}
-	c.SetContentType(ct)
-	c.SetStatusCode(consts.StatusOK)
-	_, _ = c.Write(data)
+	serveLocalMedia(ctx, c, path)
 }
 
 // HandleDownloadVideo 兼容历史路由：GET /api/video/download?message_id=xxx
@@ -428,14 +437,7 @@ func HandleDownloadVideo(ctx context.Context, c *app.RequestContext) {
 		c.JSON(consts.StatusOK, BadResp("video_path 为空"))
 		return
 	}
-	data, err := os.ReadFile(msg.VideoPath)
-	if err != nil {
-		c.JSON(consts.StatusOK, BadResp("读取视频失败"))
-		return
-	}
-	c.SetContentType("video/mp4")
-	c.SetStatusCode(consts.StatusOK)
-	_, _ = c.Write(data)
+	serveLocalMedia(ctx, c, msg.VideoPath)
 }
 
 func parseInt32Query(c *app.RequestContext, key string, def int32) (int32, error) {
@@ -462,18 +464,11 @@ func parseInt64Query(c *app.RequestContext, key string, def int64) (int64, error
 	return n, nil
 }
 
-func buildMediaURL(c *app.RequestContext, msgID, ext string) string {
-	if ext != "" && !strings.HasPrefix(ext, ".") {
-		ext = "." + ext
+func localMediaURL(msgID, path, ext string) string {
+	if msgID == "" || path == "" {
+		return ""
 	}
-	scheme := "http"
-	if v := c.Request.Header.Peek("X-Forwarded-Proto"); len(v) > 0 {
-		scheme = string(v)
-	} else if s := c.URI().Scheme(); len(s) > 0 {
-		scheme = string(s)
-	}
-	host := string(c.Host())
-	return fmt.Sprintf("%s://%s/media/%s%s", scheme, host, msgID, ext)
+	return "/api/chat/media/" + url.PathEscape(msgID+ext)
 }
 
 func splitMessageFile(file string) (msgID string, ext string) {
@@ -510,6 +505,9 @@ func pickMediaPath(msg *dal.ChatMessage, ext string) string {
 	ext = strings.ToLower(ext)
 	// 有 ext 时按 ext 选，没 ext 时优先视频再图片
 	if ext != "" {
+		if ext == ".image" {
+			return msg.ImagePath
+		}
 		if bytes.HasPrefix([]byte(ext), []byte(".mp4")) {
 			return msg.VideoPath
 		}

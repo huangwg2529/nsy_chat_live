@@ -297,7 +297,7 @@ func createTable() error {
 	if err != nil {
 		return err
 	}
-	return nil
+	return createPrimeChatTable()
 }
 
 type ChatMessage struct {

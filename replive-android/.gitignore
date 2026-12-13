@@ -1,0 +1,15 @@
+/build/
+/output/
+/tools/
+/replay/classes/
+/replay/test-classes/
+/.idea/
+*.apk
+*.p12
+*.jks
+*.keystore
+*.password
+*.db
+*.db-*
+!/replay/src/local/replive/
+!/replay/test/local/replive/

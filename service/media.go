@@ -148,7 +148,6 @@ func downloadMedia(media, path, name string) (string, error) {
 	}
 	filePath := filepath.Join(path, name)
 	if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
-		hlog.Infof("skip existing media: %s", filePath)
 		return filePath, nil
 	} else if err != nil && !os.IsNotExist(err) {
 		return "", fmt.Errorf("failed to stat media file: %v", err)

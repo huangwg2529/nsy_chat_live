@@ -22,8 +22,12 @@ const ChatList = () => {
   const isLoadingMessages = useChatStore((state) => state.isLoadingMessages);
   const isLoadingMore = useChatStore((state) => state.isLoadingMore);
   const isLoadingNewer = useChatStore((state) => state.isLoadingNewer);
-  const jumpTargetMessageId = useChatStore((state) => state.jumpTargetMessageId);
-  const scrollToBottomToken = useChatStore((state) => state.scrollToBottomToken);
+  const jumpTargetMessageId = useChatStore(
+    (state) => state.jumpTargetMessageId,
+  );
+  const scrollToBottomToken = useChatStore(
+    (state) => state.scrollToBottomToken,
+  );
   const loadOlderMessages = useChatStore((state) => state.loadOlderMessages);
   const loadNewerMessages = useChatStore((state) => state.loadNewerMessages);
   const jumpToMessage = useChatStore((state) => state.jumpToMessage);
@@ -100,6 +104,7 @@ const ChatList = () => {
       !selectedRoom
     ) {
       if (
+        selectedRoom &&
         hasNewerMessages &&
         !isLoadingNewer &&
         target.scrollHeight - target.scrollTop - target.clientHeight <
@@ -113,10 +118,7 @@ const ChatList = () => {
     void triggerLoadMore(target, selectedRoom);
   };
 
-  const triggerLoadMore = async (
-    container: HTMLDivElement,
-    room: ChatRoom,
-  ) => {
+  const triggerLoadMore = async (container: HTMLDivElement, room: ChatRoom) => {
     isFetchingOlderRef.current = true;
     const previousScrollHeight = container.scrollHeight;
     const previousScrollTop = container.scrollTop;
@@ -242,7 +244,7 @@ const ChatList = () => {
 };
 
 function roomKey(room: ChatRoom) {
-  return room.chatRoomId || room.displayName;
+  return `${room.userId || "unknown"}:${room.chatRoomId || room.displayName}`;
 }
 
 export default ChatList;

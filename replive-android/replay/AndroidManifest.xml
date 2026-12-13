@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.replive.replay">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <application android:name="local.replive.replay.ReplayApplication" android:allowBackup="false"
+        android:label="Replive离线版" android:icon="@mipmap/app_icon"
+        android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:usesCleartextTraffic="false">
+        <activity android:name="local.replive.replay.ReplayActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="local.replive.replay.ReplayMediaActivity" android:exported="false" />
+        <activity android:name="local.replive.replay.ReplayGalleryActivity" android:exported="false" />
+        <activity android:name="local.replive.replay.ReplayMenuActivity" android:exported="false" />
+        <activity android:name="local.replive.replay.ReplayPrimeActivity" android:exported="false" />
+        <receiver android:name="local.replive.replay.ReplayAlarm" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,4 +1,10 @@
-import { ArrowDownToLine, CalendarDays, Info, Search, SendIcon } from "lucide-react";
+import {
+  ArrowDownToLine,
+  CalendarDays,
+  Info,
+  Search,
+  SendIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import useChatStore from "@/stores/chat-store";
 import AboutDialog from "../about/AboutDialog";
@@ -7,7 +13,6 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import ChatList from "./ChatList";
 import SearchBar from "./SearchBar";
-import Watermark from "./Watermark";
 
 const ChatPage = () => {
   const rooms = useChatStore((s) => s.rooms);
@@ -50,13 +55,20 @@ const ChatPage = () => {
   }, [isSearchOpen, isSearchMode, clearSearch]);
 
   const selectedRoomKey = selectedRoom
-    ? roomOptionValue(selectedRoom.chatRoomId, selectedRoom.displayName)
+    ? roomOptionValue(
+        selectedRoom.userId,
+        selectedRoom.chatRoomId,
+        selectedRoom.displayName,
+      )
     : "";
-  const isInitialLoading = isLoadingRooms || (isLoadingMessages && !selectedRoom);
+  const isInitialLoading =
+    isLoadingRooms || (isLoadingMessages && !selectedRoom);
 
   const handleRoomChange = (value: string) => {
     const nextRoom = rooms.find(
-      (room) => roomOptionValue(room.chatRoomId, room.displayName) === value,
+      (room) =>
+        roomOptionValue(room.userId, room.chatRoomId, room.displayName) ===
+        value,
     );
     if (nextRoom) {
       void selectRoom(nextRoom);
@@ -73,8 +85,6 @@ const ChatPage = () => {
 
   return (
     <div className="flex flex-col h-screen bg-muted/60 md:mx-56 md:border-l md:border-r md:border-muted/20 relative">
-      <Watermark text={selectedRoom?.displayName || "replive_web"} />
-
       {/* Header Area */}
       <header className="flex items-center justify-between px-4 py-3 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -99,8 +109,16 @@ const ChatPage = () => {
             ) : (
               rooms.map((room) => (
                 <option
-                  key={roomOptionValue(room.chatRoomId, room.displayName)}
-                  value={roomOptionValue(room.chatRoomId, room.displayName)}
+                  key={roomOptionValue(
+                    room.userId,
+                    room.chatRoomId,
+                    room.displayName,
+                  )}
+                  value={roomOptionValue(
+                    room.userId,
+                    room.chatRoomId,
+                    room.displayName,
+                  )}
                 >
                   {room.displayName}
                 </option>
@@ -229,8 +247,12 @@ const ChatPage = () => {
   );
 };
 
-function roomOptionValue(chatRoomId: string, displayName: string) {
-  return chatRoomId || displayName;
+function roomOptionValue(
+  userId: string,
+  chatRoomId: string,
+  displayName: string,
+) {
+  return `${userId || "unknown"}:${chatRoomId || displayName}`;
 }
 
 export default ChatPage;
