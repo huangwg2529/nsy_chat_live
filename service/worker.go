@@ -17,8 +17,8 @@ type syncWorker struct {
 	KeepAfterCutoff bool
 }
 
-// 香港时间 2026-12-16 00:00，使用 UTC 避免依赖宿主机时区。
-var upstreamCutoff = time.Date(2026, time.December, 15, 16, 0, 0, 0, time.UTC)
+// 香港时间 2026-12-17 00:00，使用 UTC 避免依赖宿主机时区。
+var upstreamCutoff = time.Date(2026, time.December, 16, 16, 0, 0, 0, time.UTC)
 
 func (w *syncWorker) activeAt(now time.Time) bool {
 	return w.KeepAfterCutoff || now.Before(upstreamCutoff)
