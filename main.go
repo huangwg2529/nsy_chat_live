@@ -84,12 +84,18 @@ func runMain() (exitCode int) {
 	service.Init()
 
 	registerRoutes(h)
-	go h.Spin()
+	serverDone := make(chan struct{})
+	go func() {
+		h.Spin()
+		close(serverDone)
+	}()
 
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
+		case <-serverDone:
+			return 0
 		case err := <-authFailureCh:
 			panic(fmt.Errorf("认证已失效：%v。已清空本地 refresh_token，请重新打开程序完成登录", err))
 		case <-ticker.C:
