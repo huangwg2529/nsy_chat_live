@@ -257,11 +257,21 @@ func GetReplive(uri string, params protoreflect.ProtoMessage) ([]byte, error) {
 	return getReplive(context.Background(), uri, params)
 }
 
+// GetRepliveRaw sends a protobuf request whose schema is not generated locally.
+// It uses the same authenticated transport as the generated API calls.
+func GetRepliveRaw(ctx context.Context, uri string, body []byte) ([]byte, error) {
+	return getRepliveRaw(ctx, uri, body)
+}
+
 func getReplive(ctx context.Context, uri string, params protoreflect.ProtoMessage) ([]byte, error) {
 	buf, err := proto.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal proto: %v", err)
 	}
+	return getRepliveRaw(ctx, uri, buf)
+}
+
+func getRepliveRaw(ctx context.Context, uri string, buf []byte) ([]byte, error) {
 	base64Str := base64.StdEncoding.EncodeToString(buf)
 	endpoint := RepLiveHost + uri + "?encoding=proto&base64=1&message=" + url.QueryEscape(base64Str)
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
