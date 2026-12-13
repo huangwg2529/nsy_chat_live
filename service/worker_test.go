@@ -63,7 +63,7 @@ func TestWorkerWaitsForRefreshTokenAndResumes(t *testing.T) {
 }
 
 func TestUpstreamSyncCutoff(t *testing.T) {
-	cutoff, err := time.Parse(time.RFC3339, "2026-12-16T00:00:00+08:00")
+	cutoff, err := time.Parse(time.RFC3339, "2026-12-17T00:00:00+08:00")
 	if err != nil {
 		t.Fatal(err)
 	}
