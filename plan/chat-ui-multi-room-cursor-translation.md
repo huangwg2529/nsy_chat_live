@@ -1,4 +1,4 @@
-# Chat UI 多房间、游标分页与翻译开发计划
+# Chat UI 多房间与游标分页开发计划
 
 ## 目标
 
@@ -8,11 +8,9 @@
 - 在左上方通过 `chat_rooms.display_name` 切换聊天对象。
 - 从最新消息开始加载，再用游标向更早消息分页。
 - 用户向上拖动/滚动到顶部附近时，拉取更早的历史消息。
-- 图片和视频直接使用 SQLite 里保存的原始 `image_url` / `video_url`，不要走本地媒体服务器。
-- 每条文字消息旁边增加翻译按钮。点击后调用免费的 Google Translate 兼容接口，把翻译内容显示在原文下方；再次点击隐藏翻译内容。
+- 图片和视频使用本地后端媒体接口，按消息 ID 读取 SQLite 中的 `image_path` / `video_path`；原始 URL 仅保留作归档，不作为展示回退。
 - 右上提供一个快捷按时间跳转的选项，用户可以点击跳转到任意天数的消息，选定时间后按时间查询那一天的消息，定位到那天的第一条，然后可以往上翻也可以往下翻来双向查询。
 - 右上角提供一个搜索按钮，输入关键字后搜索，选中后跳转到指定时间，然后往上翻下滚动消息。
-- 翻译请求通过后端代理，并使用系统代理或 `config.yaml` 中的代理配置访问 Google Translate。
 - 消息时间展示完整年月日时分秒；日期跳转入口整块可点击；聊天列表提供回到底部按钮。
 - 同步 chat room 时如果头像等资料图片 URL 更新，需要更新 DB 中的最新值，并把资料图片按日期归档保存到独立 media 目录。
 - 直播录制文件按年月分目录保存，避免 `media/live` 下文件过多。
@@ -22,8 +20,7 @@
 ## 非目标
 
 - 不重设计整个 UI。
-- 不为本功能新增本地图片/视频服务器。
-- 除非用户后续要求，否则不把翻译结果写入 SQLite。
+- 复用 Hertz 提供本地图片/视频，不引入独立媒体服务。
 - 除非 API 正确性需要，否则不改消息同步链路。
 
 ## 后端计划
@@ -34,7 +31,6 @@
 
 - `GET /api/chat/rooms`
 - `GET /api/chat/messages`
-- 可选：`GET /api/translate`
 
 如果前端开发时使用 Vite dev server，优先使用 Vite proxy 转发到后端；如果不用 proxy，再考虑给后端加本地开发 CORS。后续同源部署时应尽量保持简单。
 
@@ -96,39 +92,9 @@
 
 媒体规则：
 
-- 图片使用 `image_url`。
-- 视频如果继续展示，则使用 `video_url`。
-- 本次 UI 不要返回或使用 `image_local_url` / `video_local_url`。
-
-### 翻译 API
-
-不要直接把浏览器端调用免费接口作为首选，因为可能遇到 CORS。建议后端加一个轻量代理：
-
-- `GET /api/translate?text=<urlencoded>&source=ja&target=zh-CN`
-
-实现候选：
-
-- 调用 Google Translate 公共接口：`https://translate.googleapis.com/translate_a/single?client=gtx&sl=<source>&tl=<target>&dt=t&q=<text>`
-- 防御式解析嵌套数组响应。
-- 超时时间建议 10 秒左右。
-- 响应 JSON：
-
-```json
-{
-  "success": true,
-  "data": {
-    "source": "ja",
-    "target": "zh-CN",
-    "translated_text": "..."
-  }
-}
-```
-
-注意：
-
-- 该接口是非官方接口，可能被限流或变更。UI 需要显示明确错误。
-- 空文本不要请求翻译。
-- 前端可用内存缓存，key 用 `message.id + target`，避免重复点击反复请求。
+- 图片使用 `image_local_url`，视频使用 `video_local_url`，均指向 `/api/chat/media/:file`。
+- 原始 `image_url` / `video_url` 保留作归档；本地文件缺失时返回 404，前端提示加载失败。
+- 媒体接口仅接受消息 ID，不接受客户端传入文件路径，支持视频 Range 请求。
 
 ## 前端计划
 
@@ -160,8 +126,8 @@ export interface Message {
 映射规则：
 
 - `msg_type === 1` -> `text`
-- `msg_type === 2` -> `image`，`mediaUrl = image_url`
-- `msg_type === 3` -> `video`，`mediaUrl = video_url`
+- `msg_type === 2` -> `image`，`mediaUrl = image_local_url`
+- `msg_type === 3` -> `video`，`mediaUrl = video_local_url`
 - `createdAt` 优先由 `send_time` 转换；没有时再 fallback 到 `time_str`。
 - `id` 优先使用 `chat_message_id`；没有时 fallback 到后端数字 `id`。
 
@@ -173,7 +139,6 @@ export interface Message {
 
 - `fetchChatRooms()`
 - `fetchChatMessages({ displayName, cursorId, pageSize })`
-- `translateText({ text, source, target })`
 
 开发环境 base URL 策略：
 
@@ -194,7 +159,6 @@ export interface Message {
 - `isLoadingRooms`
 - `isLoadingMessages`
 - `isLoadingMore`
-- `translationByMessageId: Record<string, { text?: string; loading?: boolean; error?: string; visible?: boolean }>`
 
 建议 actions：
 
@@ -202,7 +166,6 @@ export interface Message {
 - `selectRoom(room)`
 - `loadLatestMessages(room)`
 - `loadOlderMessages(room)`
-- `toggleTranslation(message)`
 - `clearSearch()`
 
 状态规则：
@@ -235,43 +198,19 @@ export interface Message {
 - 首次加载和切换 room 后滚动到底部。
 - 搜索本阶段可以只搜索“已加载消息”；如果这样做，需要在 UI 或代码注释中说明。
 
-### 翻译按钮
-
-修改 `MessageBubble.tsx`：
-
-- 每条非空文字消息都显示翻译按钮。
-- 第一次点击：
-  - 如果没有缓存翻译，调用翻译 API。
-  - 显示 loading 状态。
-  - 翻译完成后在原文下方显示译文。
-- 第二次点击：
-  - 隐藏译文，但不删除缓存。
-- 之后再次点击：
-  - 直接显示缓存译文。
-- 失败时：
-  - 显示一行小错误提示，并允许再次点击重试。
-
-按钮文案/图标：
-
-- 当前 `Languages` 图标可以继续使用。
-- title 可用：`翻译 / 隐藏翻译`。
-
 ### 媒体展示
 
 修改 `MessageBubble.tsx`：
 
-- 图片直接渲染 `message.mediaUrl`，来源是后端 `image_url`。
-- 视频如果保留播放器，直接渲染 `message.mediaUrl`，来源是后端 `video_url`。
-- 不要请求后端 `/media/...`。
-- 全屏弹窗也继续使用原始 URL。
+- 图片和视频渲染 `message.mediaUrl`，来源是后端本地媒体 URL；全屏弹窗使用同一地址。
+- 本地文件缺失或读取失败时显示提示，不自动请求原始远程 URL。
 
 ## 后端验收标准
 
 - `GET /api/chat/rooms` 能返回 SQLite 中所有 room。
 - `GET /api/chat/messages?display_name=<name>&page_size=20` 返回最新 20 条。
 - `GET /api/chat/messages?display_name=<name>&cursor_id=<next_cursor_id>&page_size=20` 返回下一页更早消息。
-- 图片 DTO 包含 `image_url`，前端不依赖本地 URL 字段。
-- 翻译路由返回译文，失败时返回明确错误。
+- 图片和视频 DTO 包含对应本地 URL 字段，原始 URL 保持归档值。
 - `CGO_ENABLED=0 go test ./...` 通过。
 
 ## 前端验收标准
@@ -280,26 +219,21 @@ export interface Message {
 - 用户可以从左上方/header 切换 room。
 - 切换 room 后加载该 room 最新消息并滚动到底部。
 - 向上滚动能拉取更早消息，且列表不明显跳动。
-- 文字消息旁边有翻译按钮。
-- 点击翻译后，译文显示在原文下方；再次点击隐藏。
-- 图片使用 DB 中的原始远程 URL 展示。
+- 图片和视频可从本地媒体目录展示，上游不可用时仍可查询 SQLite 和访问本地媒体。
 - 如果本地 Bun 和依赖可用，`bun run lint` 和 `bun run build` 通过。
 
 ## 建议实现顺序
 
 1. 后端：启用路由，整理 chat rooms/messages 响应结构。
-2. 后端：新增翻译代理路由，设置超时并防御式解析。
-3. 前端：把静态 JSON 数据源换成本地 API client。
-4. 前端：重构 store，支持 rooms、selected room、cursor pagination、translation cache。
-5. 前端：header 增加 room 切换器。
-6. 前端：把向上加载历史改为调用后端 cursor API。
-7. 前端：增加翻译按钮和显示/隐藏逻辑。
-8. 前端：确认图片和视频使用原始 URL。
-9. 跑后端和前端验证命令。
+2. 前端：把静态 JSON 数据源换成本地 API client。
+3. 前端：重构 store，支持 rooms、selected room、cursor pagination。
+4. 前端：header 增加 room 切换器。
+5. 前端：把向上加载历史改为调用后端 cursor API。
+6. 前端：确认图片和视频使用本地 URL。
+7. 跑后端和前端验证命令。
 
 ## 需要用户确认的问题
 
-- 翻译目标语言是否默认使用简体中文 `zh-CN`？
 - 前端开发时是否使用 Vite proxy 转发到 Hertz 后端，还是让后端直接托管构建后的前端文件？
 - 搜索是否暂时只搜索已加载消息，还是要新增后端搜索接口？
 - room 切换列表按什么顺序展示：插入顺序、字母顺序，还是最近消息时间？

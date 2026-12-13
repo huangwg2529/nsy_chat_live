@@ -4,7 +4,13 @@
 
 ## 当前活跃计划
 
-- `chat-ui-multi-room-cursor-translation.md`：当前需要执行的计划。目标是把 `replive-web` 接到本地 Hertz/SQLite 后端，并实现 chat room 切换、游标式历史消息分页、翻译按钮和原始媒体 URL 展示。
+- `prime-chat.md`：Prime Chat 的协议归档、独立 SQLite 表和 Android 离线阅读。
+- `local-media-and-auth.md`：聊天本地媒体访问与认证失效后继续提供本地服务，认证提醒每分钟输出并提供手动登录入口。
+
+- `../replive-android/README.md`：独立 Android 离线聊天重放，读取使用者提供的 SQLite 和媒体目录。
+
+- `chat-ui-multi-room-cursor-translation.md`：Web 聊天的房间切换、游标分页和本地媒体接口。
+- `offline-web.md`：只读归档浏览器、单 EXE 构建和在线同步的停用时间。
 
 ## 历史上下文
 

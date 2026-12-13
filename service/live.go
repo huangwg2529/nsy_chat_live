@@ -29,6 +29,9 @@ var (
 )
 
 func enqueueLiveRecord(nsyLiveInfo *NsyLiveInfo) error {
+	if !time.Now().Before(upstreamCutoff) {
+		return fmt.Errorf("live recording cutoff reached")
+	}
 	if liveRecordChannel == nil {
 		return fmt.Errorf("ffmpeg watcher not started")
 	}

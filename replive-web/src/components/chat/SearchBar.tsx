@@ -10,8 +10,14 @@ interface SearchBarProps {
 }
 
 const SearchBar = ({ isOpen, onClose }: SearchBarProps) => {
-  const { searchQuery, setSearchQuery, searchMessages, searchResults, isSearching, clearSearch } =
-    useChatStore();
+  const {
+    searchQuery,
+    setSearchQuery,
+    searchMessages,
+    searchResults,
+    isSearching,
+    clearSearch,
+  } = useChatStore();
   const [localQuery, setLocalQuery] = useState(searchQuery);
 
   useEffect(() => {

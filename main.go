@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"replive/config"
 	"replive/dal"
 	"replive/handler"
@@ -15,6 +16,7 @@ import (
 	"replive/service"
 	"runtime"
 	"runtime/debug"
+	"syscall"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -28,27 +30,37 @@ type appOptions struct {
 	ConfigPath string
 }
 
-func main() {
-	os.Exit(runMain())
-}
-
 func runMain() (exitCode int) {
 	callback := flag.String("callback", "", "internal callback URL from browser")
 	listenURL := flag.String("listen", "", "internal listener URL")
+	primeChat := flag.Bool("sync-prime-chat", false, "archive Prime Chat once, then exit")
+	noPause := flag.Bool("no-pause", false, "exit immediately on startup failure")
 	flag.Parse()
 
-	pauseOnPanic := *callback == ""
+	var f *os.File
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}()
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			logPanic(recovered)
-			if pauseOnPanic {
-				waitBeforeExit()
-			}
 			exitCode = 1
+		}
+		if exitCode != 0 && *callback == "" && !*primeChat && !*noPause {
+			waitBeforeExit()
 		}
 	}()
 
 	configPath := "config.yaml"
+	if *primeChat {
+		if err := syncPrimeChatOnce(configPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 
 	if *callback != "" {
 		if err := login.ForwardCallback(*listenURL, *callback); err != nil {
@@ -57,11 +69,11 @@ func runMain() (exitCode int) {
 		return 0
 	}
 
-	f, err := os.Create(fmt.Sprintf("replive_%v.log", time.Now().Format("200601021504")))
+	var err error
+	f, err = os.Create(fmt.Sprintf("replive_%v.log", time.Now().Format("200601021504")))
 	if err != nil {
 		panic(err)
 	}
-	defer f.Close()
 
 	hlog.SetOutput(io.MultiWriter(os.Stdout, f))
 	hlog.SetLevel(hlog.LevelInfo)
@@ -84,26 +96,66 @@ func runMain() (exitCode int) {
 	service.Init()
 
 	registerRoutes(h)
-	serverDone := make(chan struct{})
+	startInitialAuthentication(func() error { return authenticate(appOptions{ConfigPath: configPath}) })
+	serverDone := make(chan error, 1)
 	go func() {
+		var serverErr error
+		h.SetCustomSignalWaiter(func(errs chan error) error {
+			signals := make(chan os.Signal, 1)
+			signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer signal.Stop(signals)
+			select {
+			case sig := <-signals:
+				hlog.Infof("Received signal: %s", sig)
+			case serverErr = <-errs:
+			}
+			return serverErr
+		})
 		h.Spin()
-		close(serverDone)
+		serverDone <- serverErr
 	}()
 
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-serverDone:
+		case err := <-serverDone:
+			if err != nil {
+				hlog.Errorf("HTTP 服务启动或运行失败：%v", err)
+				return 1
+			}
 			return 0
 		case err := <-authFailureCh:
-			panic(fmt.Errorf("认证已失效：%v。已清空本地 refresh_token，请重新打开程序完成登录", err))
+			hlog.Warnf("认证不可用：%v；本地查询和媒体服务继续运行", err)
+			logAuthenticationReminder()
+			ticker.Reset(time.Minute)
 		case <-ticker.C:
-			hlog.Infof("listening...")
+			if rep_api.AuthenticationRequired() {
+				logAuthenticationReminder()
+			} else {
+				hlog.Infof("listening...")
+			}
 		}
 	}
 
-	//ffmpeg -i "rtmp://lvplay.rep_api.com/rep_api/4e20d62f-47da-4dca-8364-6e2cd3574f28?txSecret=e415ac573fd7d4e274d575584c0b52a842f6a09e44a9ccf2128eb1f97db29ffd&txTime=6A7735BD" -c copy ..\..\output.ts
+}
+
+func syncPrimeChatOnce(configPath string) error {
+	if err := config.LoadConfig(configPath); err != nil {
+		return err
+	}
+	if err := rep_api.InitHttp(); err != nil {
+		return err
+	}
+	if err := dal.InitDB(); err != nil {
+		return err
+	}
+	defer dal.CloseDB()
+	rooms, messages, err := service.SyncPrimeChat(context.Background())
+	if err == nil || rooms > 0 || messages > 0 {
+		fmt.Printf("Prime Chat archive: %d rooms, %d messages\n", rooms, messages)
+	}
+	return err
 }
 
 func logPanic(recovered any) {
@@ -118,7 +170,7 @@ func waitBeforeExit() {
 		return
 	}
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "程序遇到错误已退出，panic 信息已写入 replive_*.log。按 Enter 关闭窗口...")
+	fmt.Fprintln(os.Stderr, "程序遇到错误。按 Enter 或 Ctrl+C 关闭窗口...")
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 }
 
@@ -132,10 +184,7 @@ func Init(options appOptions) {
 	if err := ensureLoginSetup(options); err != nil {
 		panic(err)
 	}
-	if err := ensureLoginReady(options); err != nil {
-		panic(err)
-	}
-	if err := initRepAPI(options); err != nil {
+	if err := rep_api.InitHttp(); err != nil {
 		panic(err)
 	}
 	if err := dal.InitDB(); err != nil {
@@ -154,79 +203,30 @@ func ensureLoginSetup(options appOptions) error {
 	return config.LoadConfig(options.ConfigPath)
 }
 
-func ensureLoginReady(options appOptions) error {
-	switch {
-	case config.IsGoogleLoginProvider():
-		if !config.NeedsInitialLogin() {
-			return nil
-		}
-		hlog.Infof("refresh_token missing, starting Google login")
-		return runGoogleLogin(options)
-	case config.IsTwitterLoginProvider():
-		if config.HasRefreshToken() {
-			return nil
-		}
-		hlog.Infof("refresh_token missing, starting Twitter login")
-		return runTwitterLogin(options)
-	default:
-		return fmt.Errorf("未识别的 login_provider: %s", config.Conf.LoginProvider)
-	}
-}
-
-func initRepAPI(options appOptions) error {
-	if err := rep_api.InitHttp(); err != nil {
-		if config.IsGoogleLoginProvider() {
-			hlog.Warnf("rep_api init failed, retrying Google login: %v", err)
-			if loginErr := runGoogleLogin(options); loginErr != nil {
-				return fmt.Errorf("rep_api init failed: %v; google login failed: %v", err, loginErr)
-			}
-			return rep_api.InitHttp()
-		}
-		if config.IsTwitterLoginProvider() {
-			if !rep_api.IsUnauthorizedError(err) {
-				return err
-			}
-			hlog.Warnf("rep_api init failed, retrying Twitter login: %v", err)
-			if loginErr := runTwitterLogin(options); loginErr != nil {
-				return fmt.Errorf("rep_api init failed: %v; twitter login failed: %v", err, loginErr)
-			}
-			return rep_api.InitHttp()
-		}
-		return err
-	}
-	return nil
-}
-
-func runGoogleLogin(options appOptions) error {
-	if err := login.RunGoogleLogin(options.ConfigPath, login.Options{}); err != nil {
-		return err
-	}
-	return config.LoadConfig(options.ConfigPath)
-}
-
-func runTwitterLogin(options appOptions) error {
-	if err := login.RunTwitterLogin(options.ConfigPath, login.Options{}); err != nil {
-		return err
-	}
-	return config.LoadConfig(options.ConfigPath)
-}
-
 func registerRoutes(h *server.Hertz) {
+	registerAuthRoutes(h, appOptions{ConfigPath: "config.yaml"})
+	registerArchiveRoutes(h)
+}
+
+func registerArchiveRoutes(h *server.Hertz) {
 	h.GET("/ping", func(ctx context.Context, c *app.RequestContext) {
 		c.JSON(consts.StatusOK, utils.H{"message": "pong"})
 	})
 
-	// 本地媒体访问：历史兼容路由，本次前端不会使用。
+	// 保留历史媒体地址；前端统一使用 /api/chat/media。
 	h.GET("/media/:file", handler.HandleGetChatMedia)
+	h.HEAD("/media/:file", handler.HandleGetChatMedia)
 
 	chatGroup := h.Group("/api/chat")
 	{
 		chatGroup.GET("/rooms", handler.HandleGetChatRooms)
+		chatGroup.GET("/rooms/:room_id/avatar", handler.HandleGetChatAvatar)
+		chatGroup.HEAD("/rooms/:room_id/avatar", handler.HandleGetChatAvatar)
 		chatGroup.GET("/messages", handler.HandleGetChatMessages)
 		chatGroup.GET("/search", handler.HandleSearchChatMessages)
+		chatGroup.GET("/media/:file", handler.HandleGetChatMedia)
+		chatGroup.HEAD("/media/:file", handler.HandleGetChatMedia)
 	}
-	h.GET("/api/translate", handler.HandleTranslate)
-
 	videoGroup := h.Group("/api/video")
 	{
 		videoGroup.GET("/download", handler.HandleDownloadVideo)

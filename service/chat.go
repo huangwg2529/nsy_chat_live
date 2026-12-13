@@ -59,7 +59,7 @@ func saveChatRooms() error {
 		hlog.Error("GetChatRooms failed, err: %v", err)
 		return err
 	}
-	hlog.Infof("GetChatRooms success, result: %v", chatRooms)
+	hlog.Info("GetChatRooms success")
 	chatRoomMap := make(map[string]*dal.ChatRoom)
 	for _, chatRoom := range innerChatRooms {
 		chatRoomMap[chatRoom.ChatRoomId] = chatRoom

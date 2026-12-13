@@ -31,6 +31,8 @@ interface BackendMessagesPage {
 
 interface FetchChatMessagesParams {
   displayName: string;
+  userId?: string;
+  chatRoomId?: string;
   cursorId?: number;
   anchorId?: number;
   date?: string;
@@ -40,19 +42,11 @@ interface FetchChatMessagesParams {
 
 interface SearchChatMessagesParams {
   displayName: string;
+  userId?: string;
+  chatRoomId?: string;
   keyword: string;
   cursorId?: number;
   pageSize?: number;
-}
-
-interface TranslateTextParams {
-  text: string;
-  source?: string;
-  target?: string;
-}
-
-interface TranslateData {
-  translated_text: string;
 }
 
 const PAGE_SIZE_FALLBACK = 30;
@@ -63,7 +57,7 @@ const axios = setupCache(
     baseURL: apiBaseUrl,
   }),
   {
-    storage: buildWebStorage(localStorage, "axios-cache:"),
+    storage: buildWebStorage(localStorage, "axios-cache:local-media-v1:"),
   },
 );
 
@@ -81,7 +75,9 @@ function mapChatRoom(room: BackendChatRoom): ChatRoom {
     userId: room.user_id,
     chatRoomId: room.chat_room_id,
     displayName: room.display_name,
-    avatarUrl: room.avatar_url,
+    avatarUrl: room.avatar_local_url
+      ? resolveMediaUrl(room.avatar_local_url)
+      : undefined,
   };
 }
 
@@ -89,9 +85,9 @@ function mapMessage(message: BackendMessage): Message {
   const type = mapMessageType(message.msg_type);
   const mediaUrl =
     type === "image"
-      ? message.image_url
+      ? message.image_local_url
       : type === "video"
-        ? message.video_url
+        ? message.video_local_url
         : undefined;
 
   return {
@@ -101,8 +97,15 @@ function mapMessage(message: BackendMessage): Message {
     content: message.content || mediaPlaceholder(type),
     type,
     createdAt: mapCreatedAt(message),
-    mediaUrl: mediaUrl || undefined,
+    mediaUrl: mediaUrl ? resolveMediaUrl(mediaUrl) : undefined,
+    isSelf: message.is_self ?? false,
   };
+}
+
+function resolveMediaUrl(url: string): string {
+  if (!apiBaseUrl) return url;
+  const base = new URL(apiBaseUrl, window.location.href);
+  return new URL(url, base).href;
 }
 
 function mapMessageType(msgType: number): Message["type"] {
@@ -142,14 +145,15 @@ function sortMessagesAsc(messages: Message[]) {
 }
 
 export async function fetchChatRooms(): Promise<ChatRoom[]> {
-  const response = await axios.get<ApiResponse<BackendChatRoom[]>>(
-    "/api/chat/rooms",
-  );
+  const response =
+    await axios.get<ApiResponse<BackendChatRoom[]>>("/api/chat/rooms");
   return unwrapResponse(response.data).map(mapChatRoom);
 }
 
 export async function fetchChatMessages({
   displayName,
+  userId,
+  chatRoomId,
   cursorId = 0,
   anchorId = 0,
   date,
@@ -161,6 +165,8 @@ export async function fetchChatMessages({
     {
       params: {
         display_name: displayName,
+        ...(userId ? { user_id: userId } : {}),
+        ...(chatRoomId ? { chat_room_id: chatRoomId } : {}),
         page_size: pageSize,
         ...(cursorId > 0 ? { cursor_id: cursorId } : {}),
         ...(anchorId > 0 ? { anchor_id: anchorId } : {}),
@@ -189,6 +195,8 @@ export async function fetchChatMessages({
 
 export async function searchChatMessages({
   displayName,
+  userId,
+  chatRoomId,
   keyword,
   cursorId = 0,
   pageSize = 30,
@@ -198,6 +206,8 @@ export async function searchChatMessages({
     {
       params: {
         display_name: displayName,
+        ...(userId ? { user_id: userId } : {}),
+        ...(chatRoomId ? { chat_room_id: chatRoomId } : {}),
         keyword,
         page_size: pageSize,
         ...(cursorId > 0 ? { cursor_id: cursorId } : {}),
@@ -217,27 +227,4 @@ export async function searchChatMessages({
     hasNewer: data.has_newer ?? false,
     anchorId: data.anchor_id ?? 0,
   };
-}
-
-export async function translateText({
-  text,
-  source = "ja",
-  target = "zh-CN",
-}: TranslateTextParams): Promise<string> {
-  const trimmedText = text.trim();
-  if (!trimmedText) return "";
-
-  const response = await axios.get<ApiResponse<TranslateData>>(
-    "/api/translate",
-    {
-      cache: false,
-      params: {
-        text: trimmedText,
-        source,
-        target,
-      },
-    } satisfies CacheRequestConfig,
-  );
-
-  return unwrapResponse(response.data).translated_text;
 }

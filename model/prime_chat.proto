@@ -1,0 +1,79 @@
+syntax = "proto3";
+package model;
+option go_package = "./model";
+
+import "http.proto";
+
+message ListPrimeChatRoomsRequest {
+  int64 max_page_size = 1;
+  string page_token = 2;
+}
+
+message ListPrimeChatRoomsResponse {
+  repeated PrimeChatRoom rooms = 1;
+  string next_page_token = 2;
+  repeated string deleted_chat_message_ids = 3;
+}
+
+enum PrimeChatUserType {
+  PRIME_CHAT_USER_TYPE_UNSPECIFIED = 0;
+  PRIME_CHAT_USER_TYPE_TALENT = 1;
+  PRIME_CHAT_USER_TYPE_MEMBER = 2;
+}
+
+enum PrimeChatMessageType {
+  PRIME_CHAT_MESSAGE_TYPE_UNSPECIFIED = 0;
+  PRIME_CHAT_MESSAGE_TYPE_TEXT = 1;
+  PRIME_CHAT_MESSAGE_TYPE_IMAGE = 2;
+  PRIME_CHAT_MESSAGE_TYPE_VIDEO = 3;
+}
+
+message PrimeChatUser {
+  string user_id = 1;
+  string unique_id = 2;
+  string display_name = 3;
+  string profile_image_url = 4;
+  string sm_profile_image_url = 18;
+  string profile_background_image_url = 13;
+}
+
+message PrimeChatRoom {
+  string user_id = 1;
+  string member_user_id = 2;
+  PrimeChatUser user = 3;
+  PrimeChatUser member_user = 4;
+  PrimeChatUserType my_user_type = 5;
+  string member_background_image_url = 8;
+}
+
+message ListPrimeChatMessagesRequest {
+  int64 max_page_size = 1;
+  string cursor_prime_chat_message_id = 2;
+  bool force_strong_read = 3;
+  bool order_by_create_time_desc = 4;
+  bool include_all_reacted_prime_chat_messages = 5;
+}
+
+message ListPrimeChatMessagesResponse {
+  repeated PrimeChatMessage messages = 1;
+  bool has_next_page = 2;
+  string next_page_cursor_prime_chat_message_id = 3;
+  repeated PrimeChatMessage all_reacted_messages = 4;
+}
+
+message PrimeChatMessage {
+  string user_id = 1;
+  string member_user_id = 2;
+  string prime_chat_message_id = 3;
+  PrimeChatUserType send_user_type = 4;
+  PrimeChatUser send_user = 5;
+  PrimeChatMessageType type = 6;
+  string content = 7;
+  string image_url = 8;
+  string video_url = 9;
+  string video_thumbnail_jpeg_url = 10;
+  bool is_deleted = 11;
+  int64 coin_amount = 12;
+  string reaction_emoji = 13;
+  Timestamp create_time = 100;
+}

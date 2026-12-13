@@ -46,10 +46,7 @@ type Options struct {
 }
 
 type minimalConfig struct {
-	Proxy struct {
-		Host string `yaml:"host"`
-		Port int    `yaml:"port"`
-	} `yaml:"proxy"`
+	Proxy config.ProxyConfig `yaml:"proxy"`
 }
 
 type googleTokenResponse struct {
@@ -123,7 +120,7 @@ func RunGoogleLogin(configPath string, options Options) error {
 	authURL := buildAuthURL(state, nonce, codeChallenge(verifier))
 
 	fmt.Println("Opening Google login in browser...")
-	if err := openBrowser(authURL); err != nil {
+	if err := OpenBrowser(authURL); err != nil {
 		fmt.Println("Open this URL manually:")
 		fmt.Println(authURL)
 	}
@@ -199,24 +196,27 @@ func ForwardCallback(listenURL, callback string) error {
 }
 
 func newHTTPClient(configPath, proxyFlag string, log debugLogger) (*http.Client, error) {
-	proxyRaw := proxyFlag
-	if proxyRaw == "" {
-		data, err := os.ReadFile(configPath)
+	var proxy func(*http.Request) (*url.URL, error)
+	var err error
+	if proxyFlag != "" {
+		var proxyURL *url.URL
+		proxyURL, err = url.Parse(proxyFlag)
 		if err == nil {
-			var cfg minimalConfig
-			if yaml.Unmarshal(data, &cfg) == nil && cfg.Proxy.Host != "" && cfg.Proxy.Port != 0 {
-				proxyRaw = "http://" + cfg.Proxy.Host + ":" + strconv.Itoa(cfg.Proxy.Port)
-			}
+			log.Printf("using proxy %s://%s", proxyURL.Scheme, proxyURL.Host)
+			proxy = http.ProxyURL(proxyURL)
+		}
+	} else if data, readErr := os.ReadFile(configPath); readErr == nil {
+		var cfg minimalConfig
+		if yaml.Unmarshal(data, &cfg) == nil {
+			proxy, err = cfg.Proxy.Proxy()
 		}
 	}
-	transport := &http.Transport{}
-	if proxyRaw != "" {
-		log.Printf("using proxy %s", proxyRaw)
-		proxyURL, err := url.Parse(proxyRaw)
-		if err != nil {
-			return nil, err
-		}
-		transport.Proxy = http.ProxyURL(proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxy != nil {
+		transport.Proxy = proxy
 	}
 	return &http.Client{Timeout: 60 * time.Second, Transport: transport}, nil
 }
@@ -398,7 +398,7 @@ func buildAuthURL(state, nonce, challenge string) string {
 	return baseURL + "?" + q.Encode()
 }
 
-func openBrowser(rawURL string) error {
+func OpenBrowser(rawURL string) error {
 	switch runtime.GOOS {
 	case "windows":
 		return exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL).Start()
@@ -457,7 +457,7 @@ func openUnsupportedPage(title, message string) error {
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		return err
 	}
-	return openBrowser((&url.URL{Scheme: "file", Path: path}).String())
+	return OpenBrowser((&url.URL{Scheme: "file", Path: path}).String())
 }
 
 func htmlEscape(s string) string {

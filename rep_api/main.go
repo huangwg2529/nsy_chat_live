@@ -194,7 +194,6 @@ func GetStreamingLive() (*model.CheckStreamLiveResponse, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get chat streaming live: %v", err)
 	}
-	// rtmp://lvplay.rep_api.com/rep_api/4e20d62f-47da-4dca-8364-6e2cd3574f28?txSecret=e415ac573fd7d4e274d575584c0b52a842f6a09e44a9ccf2128eb1f97db29ffd&txTime=6A7735BD
 	msgResp := new(model.CheckStreamLiveResponse)
 	if err := proto.Unmarshal(resp, msgResp); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal CheckStreamLiveResponse: %v", err)
