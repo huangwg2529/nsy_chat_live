@@ -108,6 +108,11 @@ var (
 			Handle:   syncOshiProfiles,
 			Interval: func() time.Duration { return 10 * time.Minute },
 		},
+		{
+			Name:     "syncUserVideos",
+			Handle:   syncUserVideos,
+			Interval: func() time.Duration { return 10 * time.Minute },
+		},
 	}
 )
 

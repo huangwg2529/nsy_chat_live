@@ -74,3 +74,25 @@ export interface ChatMessagesPage {
   hasNewer: boolean;
   anchorId: number;
 }
+
+export interface ReplyVideo {
+  videoId: string;
+  userId: string;
+  userName: string;
+  questionerName: string;
+  question: string;
+  videoUrl?: string;
+  videoLocalUrl: string;
+  createTime: number;
+}
+
+export interface BackendReplyVideo {
+  video_id: string;
+  user_id: string;
+  user_display_name: string;
+  questioner_name?: string;
+  question?: string;
+  video_url?: string;
+  video_local_url: string;
+  create_time?: number;
+}

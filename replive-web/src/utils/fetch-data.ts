@@ -7,9 +7,11 @@ import {
 import type {
   BackendChatRoom,
   BackendMessage,
+  BackendReplyVideo,
   ChatMessagesPage,
   ChatRoom,
   Message,
+  ReplyVideo,
 } from "../types/chat";
 
 interface ApiResponse<T> {
@@ -148,6 +150,24 @@ export async function fetchChatRooms(): Promise<ChatRoom[]> {
   const response =
     await axios.get<ApiResponse<BackendChatRoom[]>>("/api/chat/rooms");
   return unwrapResponse(response.data).map(mapChatRoom);
+}
+
+export async function fetchReplyVideos(userId: string): Promise<ReplyVideo[]> {
+  if (!userId) return [];
+  const response = await axios.get<ApiResponse<BackendReplyVideo[]>>(
+    "/api/reply-videos",
+    { params: { user_id: userId } },
+  );
+  return unwrapResponse(response.data).map((video) => ({
+    videoId: video.video_id,
+    userId: video.user_id,
+    userName: video.user_display_name,
+    questionerName: video.questioner_name || "",
+    question: video.question || "",
+    videoUrl: video.video_url,
+    videoLocalUrl: resolveMediaUrl(video.video_local_url),
+    createTime: video.create_time || 0,
+  }));
 }
 
 export async function fetchChatMessages({

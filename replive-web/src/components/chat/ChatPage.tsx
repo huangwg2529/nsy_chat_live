@@ -7,11 +7,14 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import useChatStore from "@/stores/chat-store";
+import type { ReplyVideo } from "@/types/chat";
+import { fetchReplyVideos } from "@/utils/fetch-data";
 import AboutDialog from "../about/AboutDialog";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import ChatList from "./ChatList";
+import ReplyVideoList from "./ReplyVideoList";
 import SearchBar from "./SearchBar";
 
 const ChatPage = () => {
@@ -32,11 +35,40 @@ const ChatPage = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAboutDialogOpen, setIsAboutDialogOpen] = useState(false);
   const [dateValue, setDateValue] = useState("");
+  const [contentMode, setContentMode] = useState<"chat" | "reply-video">("chat");
+  const [replyVideos, setReplyVideos] = useState<ReplyVideo[]>([]);
+  const [isLoadingReplyVideos, setIsLoadingReplyVideos] = useState(false);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void loadRooms();
   }, [loadRooms]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setContentMode("chat");
+    setReplyVideos([]);
+    if (!selectedRoom?.userId) {
+      setIsLoadingReplyVideos(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setIsLoadingReplyVideos(true);
+    void fetchReplyVideos(selectedRoom.userId)
+      .then((videos) => {
+        if (!cancelled) setReplyVideos(videos);
+      })
+      .catch(() => {
+        if (!cancelled) setReplyVideos([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingReplyVideos(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRoom?.userId]);
 
   // 快捷键监听
   useEffect(() => {
@@ -125,6 +157,17 @@ const ChatPage = () => {
               ))
             )}
           </select>
+          {!isLoadingReplyVideos && replyVideos.length > 0 && (
+            <select
+              value={contentMode}
+              onChange={(event) => setContentMode(event.target.value as "chat" | "reply-video")}
+              className="rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold outline-none transition-colors hover:bg-accent focus:border-border focus:bg-background"
+              title="切换 Chat 或 Reply Video"
+            >
+              <option value="chat">Chat</option>
+              <option value="reply-video">Reply Video</option>
+            </select>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -228,7 +271,11 @@ const ChatPage = () => {
       />
 
       {/* 核心列表区域 */}
-      <ChatList />
+      {contentMode === "reply-video" ? (
+        <ReplyVideoList videos={replyVideos} isLoading={isLoadingReplyVideos} />
+      ) : (
+        <ChatList />
+      )}
 
       {/* Footer Input Area */}
       <footer className="border-t bg-background px-4 py-3 sticky bottom-0 z-50 safe-area-bottom">

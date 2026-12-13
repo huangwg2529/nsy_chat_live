@@ -34,6 +34,9 @@ func runMain() (exitCode int) {
 	callback := flag.String("callback", "", "internal callback URL from browser")
 	listenURL := flag.String("listen", "", "internal listener URL")
 	primeChat := flag.Bool("sync-prime-chat", false, "archive Prime Chat once, then exit")
+	userVideos := flag.Bool("sync-user-videos", false, "archive followed-user videos once, then exit")
+	userVideoUser := flag.String("user-video-user", "", "only archive this followed user's user ID")
+	userVideoLimit := flag.Int("user-video-limit", 0, "maximum user videos to archive (0 means all)")
 	noPause := flag.Bool("no-pause", false, "exit immediately on startup failure")
 	flag.Parse()
 
@@ -48,7 +51,7 @@ func runMain() (exitCode int) {
 			logPanic(recovered)
 			exitCode = 1
 		}
-		if exitCode != 0 && *callback == "" && !*primeChat && !*noPause {
+		if exitCode != 0 && *callback == "" && !*primeChat && !*userVideos && !*noPause {
 			waitBeforeExit()
 		}
 	}()
@@ -56,6 +59,17 @@ func runMain() (exitCode int) {
 	configPath := "config.yaml"
 	if *primeChat {
 		if err := syncPrimeChatOnce(configPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	if *userVideos {
+		if *userVideoLimit < 0 {
+			fmt.Fprintln(os.Stderr, "-user-video-limit must be non-negative")
+			return 2
+		}
+		if err := syncUserVideosOnce(configPath, *userVideoUser, *userVideoLimit); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
@@ -158,6 +172,22 @@ func syncPrimeChatOnce(configPath string) error {
 	return err
 }
 
+func syncUserVideosOnce(configPath, userID string, limit int) error {
+	if err := config.LoadConfig(configPath); err != nil {
+		return err
+	}
+	if err := rep_api.InitHttp(); err != nil {
+		return err
+	}
+	if err := dal.InitDB(); err != nil {
+		return err
+	}
+	defer dal.CloseDB()
+	seen, downloaded, err := service.SyncUserVideos(context.Background(), userID, limit)
+	fmt.Printf("User video archive: %d videos, %d files\n", seen, downloaded)
+	return err
+}
+
 func logPanic(recovered any) {
 	stack := debug.Stack()
 	message := fmt.Sprintf("panic: %v\n%s", recovered, stack)
@@ -230,6 +260,12 @@ func registerArchiveRoutes(h *server.Hertz) {
 	videoGroup := h.Group("/api/video")
 	{
 		videoGroup.GET("/download", handler.HandleDownloadVideo)
+	}
+	replyVideoGroup := h.Group("/api/reply-videos")
+	{
+		replyVideoGroup.GET("", handler.HandleGetReplyVideos)
+		replyVideoGroup.GET("/media/:video_id", handler.HandleGetReplyVideoMedia)
+		replyVideoGroup.HEAD("/media/:video_id", handler.HandleGetReplyVideoMedia)
 	}
 
 }

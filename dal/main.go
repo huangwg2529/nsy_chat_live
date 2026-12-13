@@ -297,6 +297,32 @@ func createTable() error {
 	if err != nil {
 		return err
 	}
+	err = db.Exec(`CREATE TABLE IF NOT EXISTS user_videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    user_display_name TEXT NOT NULL DEFAULT '',
+    questioner_id TEXT NOT NULL DEFAULT '',
+    questioner_unique_id TEXT NOT NULL DEFAULT '',
+    questioner_name TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '',
+    video_url TEXT NOT NULL DEFAULT '',
+    video_path TEXT NOT NULL DEFAULT '',
+    create_time INTEGER NOT NULL DEFAULT 0,
+    update_time INTEGER NOT NULL DEFAULT 0,
+    synced_at INTEGER NOT NULL DEFAULT 0
+)`).Error
+	if err != nil {
+		return err
+	}
+	err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_user_videos_video_id ON user_videos(video_id);`).Error
+	if err != nil {
+		return err
+	}
+	err = db.Exec(`CREATE INDEX IF NOT EXISTS idx_user_videos_user_id ON user_videos(user_id);`).Error
+	if err != nil {
+		return err
+	}
 	return createPrimeChatTable()
 }
 
@@ -318,6 +344,26 @@ type ChatMessage struct {
 
 func (c ChatMessage) TableName() string {
 	return "chat_messages"
+}
+
+type UserVideo struct {
+	Id               int64  `json:"id"`
+	VideoID          string `json:"video_id"`
+	UserID           string `json:"user_id"`
+	UserDisplayName  string `json:"user_display_name"`
+	QuestionerID     string `json:"questioner_id"`
+	QuestionerUnique string `json:"questioner_unique_id"`
+	QuestionerName   string `json:"questioner_name"`
+	Question         string `json:"question"`
+	VideoURL         string `json:"video_url"`
+	VideoPath        string `json:"video_path"`
+	CreateTime       int64  `json:"create_time"`
+	UpdateTime       int64  `json:"update_time"`
+	SyncedAt         int64  `json:"synced_at"`
+}
+
+func (c UserVideo) TableName() string {
+	return "user_videos"
 }
 
 type LiveStream struct {
