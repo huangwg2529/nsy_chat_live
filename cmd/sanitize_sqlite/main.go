@@ -84,11 +84,12 @@ func snapshot(source, dst string) error {
 	return err
 }
 
-// Prime 的空 message_id 行是房间资料。协议中角色 1 为声优，2 为会员。
-const senders = `
+const chatSenders = `
 SELECT 'chat_messages' AS kind, m.rowid AS mid, m.display_name AS sender, r.display_name AS profile, 0 AS role
-FROM chat_messages m LEFT JOIN chat_rooms r USING (chat_room_id)
-UNION ALL
+FROM chat_messages m LEFT JOIN chat_rooms r USING (chat_room_id)`
+
+// Prime 的空 message_id 行是房间资料。协议中角色 1 为声优，2 为会员。
+const primeSenders = `
 SELECT 'prime_chat_messages', m.rowid, m.sender_name, r.room_name,
        CASE WHEN r.my_role = 2 THEN m.sender_role ELSE -1 END
 FROM prime_chat_messages m LEFT JOIN prime_chat_messages r
@@ -102,6 +103,20 @@ func sanitize(path string, report *strings.Builder) error {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
+	var hasPrime bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master
+		WHERE type='table' AND name='prime_chat_messages' COLLATE NOCASE)`).Scan(&hasPrime); err != nil {
+		return err
+	}
+	type chatTable struct{ table, label string }
+	chats := []chatTable{{"chat_messages", "普通聊天"}}
+	senders := chatSenders
+	if hasPrime {
+		senders += " UNION ALL " + primeSenders
+		chats = append(chats, chatTable{"prime_chat_messages", "Prime Chat"})
+	} else {
+		fmt.Fprintln(report, "未找到 Prime Chat 表，仅处理普通聊天。")
+	}
 	if _, err := db.Exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; CREATE TEMP TABLE senders AS " + senders); err != nil {
 		return err
 	}
@@ -131,10 +146,7 @@ func sanitize(path string, report *strings.Builder) error {
 	mask := strings.NewReplacer(pairs...)
 	var totalChanged int
 	var totalDeleted int64
-	for _, chat := range []struct{ table, label string }{
-		{"chat_messages", "普通聊天"},
-		{"prime_chat_messages", "Prime Chat"},
-	} {
+	for _, chat := range chats {
 		table := chat.table
 		result, err := db.Exec("DELETE FROM "+table+" WHERE rowid IN (SELECT mid FROM senders WHERE kind=? AND sender<>profile)", table)
 		if err != nil {
