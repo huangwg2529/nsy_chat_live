@@ -72,6 +72,7 @@ $compiledResources = Join-Path $work 'resources.zip'
 Invoke-Checked (Join-Path $buildTools 'aapt2.exe') @('compile', '--dir', (Join-Path $root 'replay\res'), '-o', $compiledResources)
 $unsigned = Join-Path $work 'unsigned.apk'
 Invoke-Checked (Join-Path $buildTools 'aapt2.exe') @('link', '-I', $platform, '--manifest', $manifestPath, '--version-code', '6314', '--version-name', '4.8.1-offline', '-o', $unsigned, $compiledResources)
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open($unsigned, [IO.Compression.ZipArchiveMode]::Update)
 try {
