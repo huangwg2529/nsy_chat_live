@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"replive/config"
 	"replive/dal"
 	"replive/rep_api"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
@@ -37,14 +40,19 @@ func SyncUserVideos(ctx context.Context, userID string, limit int) (int, int, er
 		owners = append(owners, owner)
 	}
 
+	progress := newUserVideoProgress(len(owners))
+	progress.start()
+	defer progress.finish()
 	seen, downloaded := 0, 0
-	for _, owner := range owners {
-		ownerSeen, ownerDownloaded, err := syncUserVideosForOwner(ctx, owner, limit-seen)
+	for ownerIndex, owner := range owners {
+		progress.startOwner(ownerIndex+1, owner.DisplayName)
+		ownerSeen, ownerDownloaded, err := syncUserVideosForOwner(ctx, owner, limit-seen, progress)
 		seen += ownerSeen
 		downloaded += ownerDownloaded
 		if err != nil {
 			return seen, downloaded, err
 		}
+		progress.finishOwner()
 		if limit > 0 && seen >= limit {
 			break
 		}
@@ -58,40 +66,86 @@ func syncUserVideos() error {
 	return err
 }
 
-func syncUserVideosForOwner(ctx context.Context, owner dal.FollowedUser, remaining int) (int, int, error) {
+func syncUserVideosForOwner(ctx context.Context, owner dal.FollowedUser, remaining int, progress *userVideoProgress) (int, int, error) {
 	if strings.TrimSpace(owner.UserID) == "" {
 		return 0, 0, nil
 	}
+	const downloadWorkers = 3
+	// Keep the whole bounded scan window enqueueable so slow downloads do not
+	// block pagination; the workers still limit actual downloads to three.
+	jobs := make(chan rep_api.UserVideo, userVideoMaxPages*20)
+	var downloaded atomic.Int64
+	var scanned atomic.Int64
+	var firstErr error
+	var errMu sync.Mutex
+	var workers sync.WaitGroup
+	for i := 0; i < downloadWorkers; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for video := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				videoTime := time.Unix(video.CreateTime, 0)
+				if video.CreateTime <= 0 {
+					videoTime = time.Now()
+				}
+				videoPath, err := DownloadVideo(video.VideoURL, videoTime, filepath.Join(config.GetMediaPath(), sanitizeFileName(owner.DisplayName), "reply video"), video.VideoID)
+				if err != nil {
+					hlog.Errorf("download user video failed, user_id=%s video_id=%s err=%v", owner.UserID, video.VideoID, err)
+				}
+				if videoPath != "" {
+					current := int(downloaded.Add(1))
+					progress.update(int(scanned.Load()), current, "")
+				}
+				if err := saveUserVideo(owner, video, videoPath); err != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					errMu.Unlock()
+				}
+			}
+		}()
+	}
+	closed := false
+	finish := func() {
+		if closed {
+			return
+		}
+		closed = true
+		close(jobs)
+		workers.Wait()
+	}
+	defer finish()
+
 	pageToken := ""
 	seenTokens := make(map[string]struct{})
-	seen, downloaded := 0, 0
+	seen := 0
 	for page := 0; page < userVideoMaxPages; page++ {
 		pageSize := int32(20)
 		videos, nextToken, err := rep_api.ListUserVideos(ctx, owner.UserID, pageToken, pageSize)
 		if err != nil {
-			return seen, downloaded, err
+			finish()
+			return seen, int(downloaded.Load()), err
 		}
 		for _, video := range videos {
 			if remaining > 0 && seen >= remaining {
-				return seen, downloaded, nil
+				finish()
+				return seen, int(downloaded.Load()), nil
 			}
 			seen++
+			scanned.Store(int64(seen))
+			progress.update(seen, int(downloaded.Load()), "")
 			if strings.TrimSpace(video.VideoID) == "" || strings.TrimSpace(video.VideoURL) == "" {
 				continue
 			}
-			videoTime := time.Unix(video.CreateTime, 0)
-			if video.CreateTime <= 0 {
-				videoTime = time.Now()
-			}
-			videoPath, err := DownloadVideo(video.VideoURL, videoTime, filepath.Join(config.GetMediaPath(), sanitizeFileName(owner.DisplayName), "reply video"), video.VideoID)
-			if err != nil {
-				hlog.Errorf("download user video failed, user_id=%s video_id=%s err=%v", owner.UserID, video.VideoID, err)
-			}
-			if videoPath != "" {
-				downloaded++
-			}
-			if err := saveUserVideo(owner, video, videoPath); err != nil {
-				return seen, downloaded, err
+			select {
+			case jobs <- video:
+			case <-ctx.Done():
+				finish()
+				return seen, int(downloaded.Load()), ctx.Err()
 			}
 		}
 		if strings.TrimSpace(nextToken) == "" || nextToken == pageToken {
@@ -103,7 +157,30 @@ func syncUserVideosForOwner(ctx context.Context, owner dal.FollowedUser, remaini
 		seenTokens[nextToken] = struct{}{}
 		pageToken = nextToken
 	}
-	return seen, downloaded, nil
+	finish()
+	if firstErr != nil {
+		return seen, int(downloaded.Load()), firstErr
+	}
+	return seen, int(downloaded.Load()), ctx.Err()
+}
+
+type userVideoProgress struct {
+	enabled         bool
+	totalOwners     int
+	ownerIndex      int
+	completedOwners int
+	ownerName       string
+	ownerSeen       int
+	ownerDownload   int
+	lastWidth       int
+}
+
+func newUserVideoProgress(totalOwners int) *userVideoProgress {
+	progress := &userVideoProgress{totalOwners: totalOwners}
+	if info, err := os.Stdout.Stat(); err == nil {
+		progress.enabled = info.Mode()&os.ModeCharDevice != 0
+	}
+	return progress
 }
 
 func saveUserVideo(owner dal.FollowedUser, video rep_api.UserVideo, videoPath string) error {
