@@ -68,3 +68,66 @@ bun run build
 ```
 
 如果因为本地工具缺失、沙箱限制或网络限制导致命令不能运行，需要在最终回复里明确说明。
+
+## iOS 登录用户：设备连接电脑与 HTTPS 抓包
+
+> 本节仅适用于需要使用 iOS Replive 登录并分析 iOS 登录请求的用户。其他登录方式（例如 Google、Twitter）或不需要抓包的用户不在此列，无需连接 iPad、安装证书或设置代理。
+
+以下流程只用于用户本人设备和本地测试环境。不要把 Apple 登录 token、Replive token、Cookie、私钥或抓包文件上传到仓库或发送给他人。
+
+### 1. 让 iPad 和电脑互通
+
+1. 电脑和 iPad 接入同一个无线局域网。
+2. 在 Windows 上查看电脑的局域网 IPv4 地址：
+
+   ```powershell
+   ipconfig
+   ```
+
+3. 启动 mitmproxy（默认端口为 `8080`）：
+
+   ```powershell
+   mitmdump --listen-host 0.0.0.0 --listen-port 8080 -w .\captures\ios-login.flow
+   ```
+
+4. 如果 Windows 防火墙弹窗，允许专用网络访问；不要把代理端口暴露到公网。
+5. 在 iPad 的“设置 → Wi-Fi → 当前网络 → 配置代理 → 手动”中填写：
+   - 服务器：电脑的局域网 IPv4 地址
+   - 端口：`8080`
+
+### 2. 安装并信任 mitmproxy CA
+
+1. 保持 iPad 使用上述代理，在 Safari 打开 `http://mitm.it`。
+2. 下载 iOS/iPadOS 证书配置描述文件。
+3. 到“设置 → 通用 → VPN 与设备管理”中安装该描述文件。
+4. 安装后还要到“设置 → 通用 → 关于本机 → 证书信任设置”，在“启用完全信任的根证书”中打开 mitmproxy 证书。
+5. 如果“证书信任设置”里没有 mitmproxy，说明描述文件没有正确安装；重新打开 `http://mitm.it` 下载当前代理生成的证书，不要继续使用旧证书。
+
+### 3. 验证代理是否可用
+
+先用 Safari 打开 `https://example.com`，确认 mitmproxy 能看到 HTTPS 请求。再打开 Replive 测试普通接口。
+
+- Safari 和普通 Replive 请求都失败：优先检查 Wi-Fi、电脑 IP、端口、防火墙和证书安装。
+- Safari 能访问但 Replive 某个域名失败：可能是应用证书固定或 Apple 系统服务的特殊 TLS 校验。
+- 此时不要反复切换 `--emudhra`；它不能替代 iOS 的完全信任设置，且可能让设备对证书链执行额外校验。
+
+### 4. Apple 登录相关流量的处理
+
+Apple 登录组件可能拒绝被代理解密。为了只观察 Replive API、让 Apple 服务直连，可以启动：
+
+```powershell
+mitmdump --listen-host 0.0.0.0 --listen-port 8080 `
+  --ssl-insecure `
+  --ignore-hosts '(^|\.)apple\.com(:443)?$|(^|\.)icloud\.com(:443)?$|(^|\.)facebook\.com(:443)?$' `
+  -w .\captures\ios-login.flow
+```
+
+这样 Apple/iCloud/Facebook 域名不解密，`api.replive.com` 仍可记录。抓包日志中只应记录接口路径、方法和状态；展示或保存日志前必须脱敏。
+
+### 5. 恢复设备网络
+
+测试结束后，在 iPad 的 Wi-Fi 设置中将“配置代理”改回“关闭”，否则电脑关机或 mitmproxy 停止后，iPad 会表现为无法联网。
+
+### 6. 证书固定的边界
+
+如果系统服务或应用启用了证书固定，普通 CA 信任和 `--ssl-insecure` 都不能让它接受代理证书。此时只记录可直连的域名；不要为了绕过第三方应用保护而修改或分发应用。对于本项目，优先使用应用已经发出的 Replive API 请求来分析协议。
