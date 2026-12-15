@@ -79,6 +79,8 @@ func authenticate(options appOptions) error {
 		err = login.RunGoogleLogin(options.ConfigPath, login.Options{})
 	case config.IsTwitterLoginProvider():
 		err = login.RunTwitterLogin(options.ConfigPath, login.Options{})
+	case config.IsPhoneLoginProvider():
+		err = login.RunPhoneLogin(options.ConfigPath, login.Options{})
 	default:
 		return fmt.Errorf("未识别的 login_provider: %s", config.Conf.LoginProvider)
 	}
