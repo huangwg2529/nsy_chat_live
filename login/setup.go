@@ -141,10 +141,15 @@ const setupPageHTML = `<!DOCTYPE html>
   <script>
     function applyDefaultURL() {
       const google = document.getElementById('provider_google');
+      const phone = document.querySelector('input[name="login_provider"][value="phone"]');
       const input = document.getElementById('login_page_url');
       if (!input) return;
       if (google && google.checked && !input.dataset.touched) {
         input.value = '__GOOGLE_LOGIN_URL__';
+        return;
+      }
+      if (phone && phone.checked && !input.dataset.touched) {
+        input.value = 'http://127.0.0.1/phone-login';
         return;
       }
       if (!google.checked && !input.dataset.touched) {
@@ -185,13 +190,20 @@ const setupPageHTML = `<!DOCTYPE html>
             <span>保存配置后，会继续自动拉起 Twitter/X 授权页。</span>
           </span>
         </label>
+        <label class="choice">
+          <input type="radio" name="login_provider" value="phone" {{if eq .Provider "phone"}}checked{{end}} onclick="applyDefaultURL()">
+          <span>
+            <strong>手机号登录</strong>
+            <span>通过原账号绑定的手机号接收短信验证码，不会注册新账号。</span>
+          </span>
+        </label>
       </div>
     </div>
 
     <div class="section">
       <label class="label" for="login_page_url">2. 登录页地址</label>
       <input id="login_page_url" name="login_page_url" type="url" value="{{.LoginPageURL}}" placeholder="https://accounts.google.com/o/oauth2/v2/auth" oninput="markTouched()">
-      <p class="hint">Google 默认使用官方 OAuth 授权页；Twitter 会通过 Replive 接口生成实际授权地址，这里保存默认入口即可。</p>
+      <p class="hint">Google 默认使用官方 OAuth 授权页；Twitter 会通过 Replive 接口生成实际授权地址；手机号登录会在保存后打开本机短信登录页面。</p>
     </div>
 
     {{if .ErrorMessage}}
@@ -354,6 +366,9 @@ func RunSetupWizard(configPath string) error {
 }
 
 func normalizedProvider() string {
+	if config.IsPhoneLoginProvider() {
+		return config.LoginProviderPhone
+	}
 	if config.IsTwitterLoginProvider() {
 		return config.LoginProviderTwitter
 	}
@@ -361,6 +376,9 @@ func normalizedProvider() string {
 }
 
 func defaultPageURLForProvider(provider string) string {
+	if strings.EqualFold(strings.TrimSpace(provider), config.LoginProviderPhone) {
+		return "http://127.0.0.1/phone-login"
+	}
 	if strings.EqualFold(strings.TrimSpace(provider), config.LoginProviderTwitter) {
 		return defaultTwitterLoginURL
 	}
@@ -369,5 +387,5 @@ func defaultPageURLForProvider(provider string) string {
 
 func isSupportedProvider(provider string) bool {
 	provider = strings.TrimSpace(strings.ToLower(provider))
-	return provider == config.LoginProviderGoogle || provider == config.LoginProviderTwitter
+	return provider == config.LoginProviderGoogle || provider == config.LoginProviderTwitter || provider == config.LoginProviderPhone
 }

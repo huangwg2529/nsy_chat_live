@@ -15,6 +15,7 @@ import (
 const (
 	LoginProviderGoogle  = "google"
 	LoginProviderTwitter = "twitter"
+	LoginProviderPhone   = "phone"
 )
 
 type Config struct {
@@ -103,6 +104,10 @@ func IsGoogleLoginProvider() bool {
 
 func IsTwitterLoginProvider() bool {
 	return strings.EqualFold(strings.TrimSpace(Conf.LoginProvider), LoginProviderTwitter)
+}
+
+func IsPhoneLoginProvider() bool {
+	return strings.EqualFold(strings.TrimSpace(Conf.LoginProvider), LoginProviderPhone)
 }
 
 func HasRefreshToken() bool {
