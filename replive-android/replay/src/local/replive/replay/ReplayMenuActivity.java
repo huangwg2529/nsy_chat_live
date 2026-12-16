@@ -92,7 +92,7 @@ public final class ReplayMenuActivity extends Activity {
         String keyword = field.getText().toString().trim();
         if (keyword.isEmpty()) { field.setError("请输入关键词"); return; }
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(field.getWindowToken(), 0);
-        ReplayClock.Frame frame = state.roomFrame(data, roomId);
+        ReplayClock.Frame frame = state.displayFrame(data, roomId);
         workers.execute(() -> {
             try {
                 List<ReplayData.Message> matches = data.searchHistory(roomId, frame, keyword);
@@ -122,7 +122,7 @@ public final class ReplayMenuActivity extends Activity {
         if (data == null) return;
         ReplayData.Room room = data.room(roomId);
         if (room.sourceStart == null) { historyNotice("没有可查阅的日期"); return; }
-        ReplayClock.Frame frame = state.roomFrame(data, roomId);
+        ReplayClock.Frame frame = state.displayFrame(data, roomId);
         LocalDate first = LocalDate.parse(room.sourceStart);
         LocalDate current = first.plusDays(frame.day);
         DatePickerDialog picker = new DatePickerDialog(this, (view, year, month, day) -> {
@@ -147,7 +147,7 @@ public final class ReplayMenuActivity extends Activity {
         if (destroyed || data == null) return;
         final int generation = ++previewGeneration; previews.removeAllViews(); emptyPreview.setVisibility(View.GONE);
         workers.execute(() -> {
-            List<ReplayData.Message> media = new ArrayList<>(); ReplayData.Message before = null; ReplayClock.Frame frame = state.roomFrame(data,roomId);
+            List<ReplayData.Message> media = new ArrayList<>(); ReplayData.Message before = null; ReplayClock.Frame frame = state.displayFrame(data,roomId);
             try {
                 while (media.size() < 4 && !destroyed && generation == previewGeneration && !Thread.currentThread().isInterrupted()) {
                     List<ReplayData.Message> page = data.messages(roomId, frame, before, 80); if (page.isEmpty()) break;

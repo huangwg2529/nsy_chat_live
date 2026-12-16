@@ -84,7 +84,7 @@ public final class ReplayGalleryActivity extends Activity {
         workers.execute(() -> {
             try (ReplayData data = new ReplayData(this)) {
                 duration = data.room(roomId).duration; roomState = new ReplayState(this).forRoom(data,roomId);
-                List<ReplayData.Message> loaded = mediaList(data, roomId, roomState.frame(duration));
+                List<ReplayData.Message> loaded = mediaList(data, roomId, roomState.displayFrame(duration));
                 runOnUiThread(() -> {
                     if (isDestroyed()) return; loading = false; items.clear(); items.addAll(loaded); pruneFuture(); adapter.notifyDataSetChanged();
                     empty.setText(items.isEmpty() ? "写真・動画がありません" : ""); empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
@@ -184,7 +184,7 @@ public final class ReplayGalleryActivity extends Activity {
     private TextView label(String text, int size, int color) { TextView view = new TextView(this); view.setText(text); ReplayStyle.text(view, size, false); view.setTextColor(color); view.setGravity(Gravity.CENTER); return view; }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private void pruneFuture() {
-        if (duration < 1 || roomState == null) return; ReplayClock.Frame frame = roomState.frame(duration);
+        if (duration < 1 || roomState == null) return; ReplayClock.Frame frame = roomState.displayFrame(duration);
         for (int i = items.size() - 1; i >= 0; i--) if (!frame.includes(items.get(i).day, items.get(i).second)) items.remove(i);
     }
     private volatile ReplayState roomState;

@@ -6,14 +6,19 @@ import android.content.SharedPreferences;
 final class ReplayState {
     private static final Object CLOCK_LOCK = new Object();
     private final SharedPreferences prefs;
+    private final SharedPreferences displayPrefs;
     private final ReplayReadState reads;
     private final Context context;
     private final String preferencesName;
     private String scopedRoom;
     ReplayState(Context context) { this(context, "offline_replay"); }
     ReplayState(Context context, String preferencesName) {
+        this(context, preferencesName, preferencesName);
+    }
+    private ReplayState(Context context, String preferencesName, String displayPreferencesName) {
         this.context = context.getApplicationContext(); this.preferencesName = preferencesName;
         prefs = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE);
+        displayPrefs = context.getSharedPreferences(displayPreferencesName, Context.MODE_PRIVATE);
         reads = new ReplayReadState(context, preferencesName + ".read");
     }
     static String roomPreferences(String base, String room) {
@@ -24,7 +29,7 @@ final class ReplayState {
             if (id.equals(scopedRoom)) return this;
             if (scopedRoom != null) throw new IllegalArgumentException("Cannot change scoped room");
             ReplayData.Room room = data.room(id);
-            ReplayState result = new ReplayState(context,roomPreferences(preferencesName,id)); result.scopedRoom = id;
+            ReplayState result = new ReplayState(context,roomPreferences(preferencesName,id),preferencesName); result.scopedRoom = id;
             if (!result.started()) result.prefs.edit().putBoolean("loop",loop()).commit();
             String epoch=data.sourceTree+"|"+id+"|"+room.sourceStart;
             if(!result.started() || !result.currentData(data.version,epoch)) result.ensureData(data.version,room.duration,epoch);
@@ -32,6 +37,12 @@ final class ReplayState {
         }
     }
     ReplayClock.Frame roomFrame(ReplayData data,String room) { return forRoom(data,room).frame(data.room(room).duration); }
+    ReplayClock.Frame displayFrame(ReplayData data, String room) { return forRoom(data, room).displayFrame(data.room(room).duration); }
+    ReplayClock.Frame displayFrame(int duration) {
+        return showAllMessages() ? new ReplayClock.Frame(duration - 1, 86399, 0, true) : frame(duration);
+    }
+    boolean showAllMessages() { return displayPrefs.getBoolean("show_all_messages", false); }
+    void showAllMessages(boolean enabled) { displayPrefs.edit().putBoolean("show_all_messages", enabled).apply(); }
     void advanceAll(ReplayData data) { for(ReplayData.Room room:data.rooms()) forRoom(data,room.id).advance(); }
     void resetAll(ReplayData data) { for(ReplayData.Room room:data.rooms()) forRoom(data,room.id).reset(); }
     void setLoopAll(ReplayData data,boolean enabled) { setLoop(enabled);for(ReplayData.Room room:data.rooms()) forRoom(data,room.id).setLoop(enabled); }
