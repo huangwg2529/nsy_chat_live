@@ -5,7 +5,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"replive/config"
@@ -89,7 +88,7 @@ func runMain() (exitCode int) {
 		panic(err)
 	}
 
-	hlog.SetOutput(io.MultiWriter(os.Stdout, f))
+	hlog.SetOutput(service.NewProgressLogWriter(os.Stdout, f))
 	hlog.SetLevel(hlog.LevelInfo)
 
 	authFailureCh := make(chan error, 1)
