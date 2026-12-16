@@ -67,12 +67,12 @@ public final class ReplayMediaActivity extends Activity {
                 ReplayState state = new ReplayState(this);
                 List<ReplayData.Message> loaded;
                 if (roomId != null && !roomId.isEmpty()) {
-                    loaded = ReplayGalleryActivity.mediaList(data, roomId, state.roomFrame(data,roomId));
+                    loaded = ReplayGalleryActivity.mediaList(data, roomId, state.displayFrame(data,roomId));
                     if (roomName == null) for (ReplayData.Room room : data.rooms()) if (roomId.equals(room.id)) { roomName = room.name; break; }
                 } else {
                     loaded = new ArrayList<>(); String requestedPath = getIntent().getStringExtra("path");
                     for (ReplayData.Room room : data.rooms()) {
-                        List<ReplayData.Message> candidates = ReplayGalleryActivity.mediaList(data, room.id, state.roomFrame(data,room.id)); boolean found = false;
+                        List<ReplayData.Message> candidates = ReplayGalleryActivity.mediaList(data, room.id, state.displayFrame(data,room.id)); boolean found = false;
                         for (ReplayData.Message candidate : candidates) if ((selectedId >= 0 && candidate.id == selectedId) || (selectedId < 0 && requestedPath != null && requestedPath.equals(candidate.media))) { found = true; break; }
                         if (found) { loaded = candidates; roomId = room.id; roomName = room.name; break; }
                     }
@@ -86,7 +86,7 @@ public final class ReplayMediaActivity extends Activity {
                 if (selected < 0) throw new IOException("Media is not available at replay time");
                 final List<ReplayData.Message> available = loaded; final long wanted = loaded.get(selected).id;
                 runOnUiThread(() -> {
-                    if (isDestroyed()) return; ReplayClock.Frame currentFrame = roomState.frame(duration); int start = -1;
+                    if (isDestroyed()) return; ReplayClock.Frame currentFrame = roomState.displayFrame(duration); int start = -1;
                     for (ReplayData.Message message : available) if (currentFrame.includes(message.day, message.second)) { if (message.id == wanted) start = items.size(); items.add(message); }
                     if (start < 0) error(getIntent().getIntExtra("type", 0)); else show(start, true);
                 });
@@ -100,7 +100,7 @@ public final class ReplayMediaActivity extends Activity {
     private void show(int position, boolean initial, boolean reload) {
         if (position < 0 || position >= items.size()) return;
         ReplayData.Message target = items.get(position);
-        if (duration > 0 && !roomState.frame(duration).includes(target.day, target.second)) { error(target.type); return; }
+        if (duration > 0 && !roomState.displayFrame(duration).includes(target.day, target.second)) { error(target.type); return; }
         current = position; ReplayData.Message message = items.get(current); selectedId = message.id;
         if (video != null) { video.stopPlayback(); video = null; } videoPrepared = false;
         if (!initial) { videoPosition = 0; startPlayback = true; }
@@ -198,7 +198,7 @@ public final class ReplayMediaActivity extends Activity {
     @Override protected void onResume() {
         super.onResume(); resumed = true;
         if (!items.isEmpty() && duration > 0) {
-            ReplayClock.Frame frame = roomState.frame(duration); int position = -1;
+            ReplayClock.Frame frame = roomState.displayFrame(duration); int position = -1;
             for (int i = items.size() - 1; i >= 0; i--) if (!frame.includes(items.get(i).day, items.get(i).second)) items.remove(i);
             for (int i = 0; i < items.size(); i++) if (items.get(i).id == selectedId) position = i;
             if (position < 0) { generation++; indexLabel.setText(""); error(getIntent().getIntExtra("type", 0)); return; }

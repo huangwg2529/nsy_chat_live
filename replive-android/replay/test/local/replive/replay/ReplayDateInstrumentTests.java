@@ -38,9 +38,10 @@ final class ReplayDateInstrumentTests {
         Map<String,Map<String,?>> roomPreferences=new HashMap<>();
         try(ReplayData data=new ReplayData(runner.getTargetContext());SQLiteDatabase db=SQLiteDatabase.openDatabase(new File(runner.getTargetContext().getFilesDir(),"replay/replay.db").getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)) {
             for(ReplayData.Room room:data.rooms())for(String suffix:new String[]{"",".read"}) {String name=ReplayState.roomPreferences("offline_replay",room.id)+suffix;roomPreferences.put(name,new HashMap<>(preferences(name).getAll()));preferences(name).edit().clear().commit();}
-            prefs.edit().putBoolean("loop",true).commit();
+            prefs.edit().putBoolean("loop",true).putBoolean("show_all_messages",false).commit();
             ReplayState root=new ReplayState(runner.getTargetContext());
             for(ReplayData.Room room:data.rooms()) {
+                root.showOwnMessages(room.id,false);
                 try(Cursor c=db.rawQuery("SELECT MIN(source_time),MAX(source_time),MIN(day),MAX(day) FROM messages WHERE room_id=? AND sender_id=?",new String[]{room.id,room.sender})) {
                     check(c.moveToFirst(),"independent per-room timestamp bounds exist");if(c.isNull(0))continue;
                     LocalDate a=Instant.ofEpochMilli(c.getLong(0)).atOffset(ZoneOffset.ofHours(9)).toLocalDate(),b=Instant.ofEpochMilli(c.getLong(1)).atOffset(ZoneOffset.ofHours(9)).toLocalDate();
@@ -75,7 +76,7 @@ final class ReplayDateInstrumentTests {
             state.setLoop(false);state.seek(data,selectedRoom.duration-1);assertSeek(data,db,state,selectedRoom,selectedRoom.duration-1,0);check(!state.frame(selectedRoom.duration).finished,"last-day shortcut means last playback day, not forced end-of-day");
             state.setLoop(true);state.seek(data,0);
             LocalDate first=LocalDate.parse(selectedRoom.sourceStart),last=first.plusDays(selectedRoom.duration-1);
-            start();Map<String,?> cancelled=clockSettings(ownPrefs);openHomePicker();DatePicker picker=picker();
+            start();assertShowAll(data,root,state,ownPrefs,ownReads);Map<String,?> cancelled=clockSettings(ownPrefs);openHomePicker();DatePicker picker=picker();
             main(() -> {check(Instant.ofEpochMilli(picker.getMinDate()).atZone(ZoneId.systemDefault()).toLocalDate().equals(first),"native minimum is the first original message date in picker-local coordinates");check(Instant.ofEpochMilli(picker.getMaxDate()).atZone(ZoneId.systemDefault()).toLocalDate().equals(last),"native maximum is the last original message date in picker-local coordinates");});
             capture("date-picker-original-range.png");tapId(android.R.id.button2);await(activity::hasWindowFocus,5000,"date cancellation restores home focus");
             check(cancelled.equals(clockSettings(ownPrefs)),"cancel does not seek or change loop policy");
@@ -100,6 +101,33 @@ final class ReplayDateInstrumentTests {
             try{if(menu!=null && !menu.isDestroyed())main(menu::finish);if(activity!=null && !activity.isDestroyed())main(activity::finish);runner.waitForIdleSync();}
             finally{ReplayOriginalMessageComparison.restore(prefs,saved);ReplayOriginalMessageComparison.restore(reads,savedReads);for(Map.Entry<String,Map<String,?>> entry:roomPreferences.entrySet())ReplayOriginalMessageComparison.restore(preferences(entry.getKey()),entry.getValue());if(!saved.equals(prefs.getAll()) || !savedReads.equals(reads.getAll()) || !savedSource.equals(source.getAll()))throw new AssertionError("Date tests changed active preferences");for(Map.Entry<String,Map<String,?>> entry:roomPreferences.entrySet())if(!entry.getValue().equals(preferences(entry.getKey()).getAll()))throw new AssertionError("Date tests changed a room's preferences");ReplayAlarm.reschedule(runner.getTargetContext());}
         }
+    }
+    private void assertShowAll(ReplayData data, ReplayState root, ReplayState roomState, SharedPreferences clock, SharedPreferences reads) throws Exception {
+        int before=checks;
+        Map<String,?> savedClock=clockSettings(clock),savedReads=new HashMap<>(reads.getAll());
+        ReplayClock.Frame replay=roomState.frame(selectedRoom.duration);
+        ReplayClock.Frame end=new ReplayClock.Frame(selectedRoom.duration-1,86399,0,true);
+        ReplayData.Message last=data.messages(selectedRoom.id,end,null,1).get(0);
+        check(!replay.includes(last.day,last.second),"the latest archived message lies beyond the playback cutoff");
+        tap(() -> (View)get(activity,"menuButton"));tapText("显示所有消息");
+        check(new ReplayState(runner.getTargetContext()).showAllMessages(),"home menu saves the global archive display preference");
+        for(ReplayData.Room room:data.rooms()) {
+            ReplayClock.Frame frame=root.displayFrame(data,room.id);
+            check(frame.day==room.duration-1 && frame.second==86399,"archive display covers the full range of every room");
+        }
+        openRoom(selectedRoom.id);
+        main(() -> {
+            List<ReplayData.Message> messages=(List<ReplayData.Message>)get(activity,"visible");
+            check(!messages.isEmpty() && messages.get(messages.size()-1).id==last.id,"chat immediately shows the newest archived message");
+        });
+        main(activity::onBackPressed);
+        tap(() -> (View)get(activity,"menuButton"));tapText("显示所有消息");
+        ReplayClock.Frame restored=root.displayFrame(data,selectedRoom.id);
+        check(!root.showAllMessages() && !restored.includes(last.day,last.second),"turning off archive display restores the playback cutoff");
+        check(savedClock.equals(clockSettings(clock)) && savedReads.equals(reads.getAll()),"browsing the full archive preserves playback and read progress");
+        android.os.Bundle result=new android.os.Bundle();
+        result.putString("stream", "Show all messages: "+(checks-before)+" checks passed\n");
+        runner.sendStatus(0,result);
     }
     private void assertSeek(ReplayData data,SQLiteDatabase db,ReplayState state,ReplayData.Room room,int day,long cycle) {
         ReplayClock.Frame frame=state.frame(room.duration);check(frame.day==day && frame.cycle==cycle && !frame.finished,"seek preserves playback pass and selects the requested day");

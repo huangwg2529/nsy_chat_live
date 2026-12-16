@@ -244,6 +244,7 @@ public final class ReplayActivity extends Activity {
         menu.getMenu().add(0, 7, 6, "更新数据").setEnabled(SAFSource.selected(this) != null);
         menu.getMenu().add(0, 8, 7, "推进到指定日期").setEnabled(data != null);
         menu.getMenu().add(0, 9, 8, state.normalDates() ? "改为噶比虚构历的显示" : "改为正常日期的显示");
+        menu.getMenu().add(0, 10, 9, "显示所有消息").setCheckable(true).setChecked(state.showAllMessages());
         if (inChat) { menu.getMenu().add(0, 5, 4, "更早消息"); menu.getMenu().add(0, 6, 5, "最新消息"); }
         menu.setOnMenuItemClickListener(item -> {
             if (importing) return true;
@@ -257,6 +258,7 @@ public final class ReplayActivity extends Activity {
                 case 7: refreshSource(SAFSource.selected(this), true, false); break;
                 case 8: ReplayDatePicker.chooseRoom(this, data, state, this::resetView); break;
                 case 9: state.normalDates(!state.normalDates()); if (data != null) drawRoomList(); break;
+                case 10: state.showAllMessages(!item.isChecked()); homeSignature = ""; resetView(); break;
                 default: return false;
             }
             return true;
@@ -279,7 +281,8 @@ public final class ReplayActivity extends Activity {
         final java.util.Map<String, List<ReplayData.Message>> lastMessages = new java.util.HashMap<>();
         final java.util.Map<String, Long> unreadCounts = new java.util.HashMap<>();
         StringBuilder observed=new StringBuilder();
-        for (ReplayData.Room r : displayedRooms) { ReplayState own=state.forRoom(data,r.id); ReplayClock.Frame frame=own.frame(r.duration); frames.put(r.id,frame); lastMessages.put(r.id, data.messages(r.id, frame, null, 1)); unreadCounts.put(r.id, data.unread(r.id, frame, own.readCursor(r.id, frame)).count); observed.append(r.id).append(':').append(data.latestSignature(r.id,frame)).append('|'); }
+        boolean showAll = state.showAllMessages();
+        for (ReplayData.Room r : displayedRooms) { ReplayState own=state.forRoom(data,r.id); ReplayClock.Frame frame=own.displayFrame(r.duration); frames.put(r.id,frame); lastMessages.put(r.id, data.messages(r.id, frame, null, 1)); unreadCounts.put(r.id, showAll ? 0L : data.unread(r.id, frame, own.readCursor(r.id, frame)).count); observed.append(r.id).append(':').append(data.latestSignature(r.id,frame)).append('|'); }
         homeSignature=observed.toString();
         long totalUnread = 0; for (long count : unreadCounts.values()) totalUnread += count; navigationUnread.setText(Long.toString(totalUnread)); navigationUnread.setVisibility(totalUnread == 0 ? View.GONE : View.VISIBLE);
         displayedRooms.sort((a, b) -> { List<ReplayData.Message> aa = lastMessages.get(a.id), bb = lastMessages.get(b.id); if (aa.isEmpty() || bb.isEmpty()) return aa.isEmpty() == bb.isEmpty() ? a.id.compareTo(b.id) : aa.isEmpty() ? 1 : -1; ReplayData.Message x = aa.get(0), y = bb.get(0); int days = Integer.compare(frames.get(a.id).day-x.day, frames.get(b.id).day-y.day); if (days != 0) return days; int seconds = Integer.compare(y.second, x.second); return seconds != 0 ? seconds : Long.compare(y.id, x.id); });
@@ -441,7 +444,7 @@ public final class ReplayActivity extends Activity {
             }
         }
         if (!inChat && rooms != null) {
-            StringBuilder all = new StringBuilder(); for (ReplayData.Room r : rooms) all.append(r.id).append(':').append(data.latestSignature(r.id, state.roomFrame(data,r.id))).append('|');
+            StringBuilder all = new StringBuilder(); for (ReplayData.Room r : rooms) all.append(r.id).append(':').append(data.latestSignature(r.id, state.displayFrame(data,r.id))).append('|');
             if (!all.toString().equals(homeSignature)) { homeSignature = all.toString(); drawRoomList(); }
         }
         state.saveRoomNotices(data);
@@ -466,11 +469,12 @@ public final class ReplayActivity extends Activity {
     }
     private void openUnread() {
         if (data == null || room == null) return;
+        ReplayClock.Frame frame = currentFrame();
+        if (inChat) updateDay(frame.day + 1);
+        if (state.showAllMessages()) { firstUnreadId = -1; reloadLatest(); return; }
         showingOwnMessages = state.showOwnMessages(room.id);
         followLatest = false;
         latestPosition.reset();
-        ReplayClock.Frame frame = currentFrame();
-        if (inChat) updateDay(frame.day + 1);
         ReplayData.Unread unread = data.unread(room.id, frame, roomState().readCursor(room.id, frame)); firstUnreadId = unread.first == null ? -1 : unread.first.id;
         if (unread.first == null) { reloadLatest(); return; }
         visible.clear(); visible.addAll(data.messages(room.id, frame, unread.first, 20)); Collections.reverse(visible); int position = visible.size();
@@ -486,7 +490,7 @@ public final class ReplayActivity extends Activity {
     }
     private void scheduleReadExposure() { handler.removeCallbacks(readExposure); if (resumed && inChat && !userScrolling && !importing) handler.postDelayed(readExposure, 500); }
     private void recordReadExposure() {
-        if (!resumed || !inChat || importing || userScrolling || data == null || room == null) return;
+        if (!resumed || !inChat || importing || userScrolling || data == null || room == null || state.showAllMessages()) return;
         int first = list.getFirstVisiblePosition();
         for (int i = list.getChildCount() - 1; i >= 0; i--) {
             View item = list.getChildAt(i); int index = first + i;
@@ -560,7 +564,7 @@ public final class ReplayActivity extends Activity {
         return ReplayDates.display(day, source == null ? null : source.sourceStart, state.normalDates());
     }
     private ReplayState roomState() { return state.forRoom(data,room.id); }
-    private ReplayClock.Frame currentFrame() { return roomState().frame(room.duration); }
+    private ReplayClock.Frame currentFrame() { return roomState().displayFrame(room.duration); }
     private void chooseSource() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE); intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, 51);
