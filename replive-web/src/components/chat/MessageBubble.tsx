@@ -1,6 +1,8 @@
 /** biome-ignore-all lint/a11y/useMediaCaption: 233 */
 import { format } from "date-fns";
+import { Star } from "lucide-react";
 import { useState } from "react";
+import useChatStore from "@/stores/chat-store";
 import type { ChatRoom, Message } from "../../types/chat";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Dialog, DialogContent } from "../ui/dialog";
@@ -16,6 +18,11 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
   const mediaFailed = !message.mediaUrl || failedMediaUrl === message.mediaUrl;
   const handleMediaError = () => setFailedMediaUrl(message.mediaUrl);
   const isSelf = message.isSelf;
+  const toggleFavorite = useChatStore((state) => state.toggleFavorite);
+  const roomKey = `${room.userId || "unknown"}:${room.chatRoomId || room.displayName}`;
+  const isFavorited = useChatStore((state) =>
+    Boolean(state.favoriteMessagesByRoom[roomKey]?.[message.id]),
+  );
 
   const formatTime = (date: string) => {
     return format(new Date(date), "yyyy-MM-dd HH:mm:ss");
@@ -114,6 +121,21 @@ const MessageBubble = ({ message, room }: MessageBubbleProps) => {
           <span className="text-xs text-muted-foreground/70">
             {formatTime(message.createdAt)}
           </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleFavorite(message, room);
+            }}
+            className={`ml-1 transition-colors ${isFavorited ? "text-amber-500 hover:text-amber-600" : "text-muted-foreground/70 hover:text-foreground"}`}
+            title={isFavorited ? "取消星标" : "添加星标"}
+            aria-label={isFavorited ? "取消星标" : "添加星标"}
+            aria-pressed={isFavorited}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${isFavorited ? "fill-current" : ""}`}
+            />
+          </button>
         </div>
 
         <div

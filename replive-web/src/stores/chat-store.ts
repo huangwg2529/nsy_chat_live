@@ -1,6 +1,12 @@
 import { format } from "date-fns";
 import { create } from "zustand";
-import type { ChatRoom, ChatStats, Message, MessageGroup } from "../types/chat";
+import type {
+  ChatRoom,
+  ChatStats,
+  Message,
+  MessageFilter,
+  MessageGroup,
+} from "../types/chat";
 import {
   fetchChatMessages,
   fetchChatRooms,
@@ -8,6 +14,7 @@ import {
 } from "../utils/fetch-data";
 
 const PAGE_SIZE = 30;
+const FAVORITES_STORAGE_KEY = "replive_web:favorites:v1";
 
 interface ChatState {
   rooms: ChatRoom[];
@@ -28,6 +35,8 @@ interface ChatState {
   isSearching: boolean;
   error: string | null;
   stats: ChatStats | null;
+  favoriteMessagesByRoom: Record<string, Record<string, Message>>;
+  messageFilter: MessageFilter;
   jumpTargetMessageId: string | null;
   scrollToBottomToken: number;
 
@@ -45,10 +54,70 @@ interface ChatState {
   clearJumpTarget: () => void;
   requestScrollToBottom: () => Promise<void>;
   clearSearch: () => void;
+  toggleFavorite: (message: Message, room?: ChatRoom) => void;
+  setMessageFilter: (filter: MessageFilter) => void;
 }
 
 function roomKey(room: ChatRoom) {
   return `${room.userId || "unknown"}:${room.chatRoomId || room.displayName}`;
+}
+
+function loadFavoriteMessages(): Record<string, Record<string, Message>> {
+  if (typeof window === "undefined") return {};
+
+  try {
+    const stored = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!stored) return {};
+    const parsed: unknown = JSON.parse(stored);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+
+    const favorites: Record<string, Record<string, Message>> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        continue;
+      }
+      const roomFavorites: Record<string, Message> = {};
+      for (const [messageId, message] of Object.entries(value)) {
+        if (isStoredMessage(message)) roomFavorites[messageId] = message;
+      }
+      if (Object.keys(roomFavorites).length > 0) favorites[key] = roomFavorites;
+    }
+    return favorites;
+  } catch {
+    return {};
+  }
+}
+
+function isStoredMessage(value: unknown): value is Message {
+  if (!value || typeof value !== "object") return false;
+  const message = value as Partial<Message>;
+  return (
+    typeof message.id === "string" &&
+    typeof message.backendId === "number" &&
+    typeof message.chatMessageId === "string" &&
+    typeof message.content === "string" &&
+    typeof message.isSelf === "boolean" &&
+    (message.type === "text" ||
+      message.type === "image" ||
+      message.type === "video") &&
+    typeof message.createdAt === "string"
+  );
+}
+
+function saveFavoriteMessages(
+  favorites: Record<string, Record<string, Message>>,
+) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      FAVORITES_STORAGE_KEY,
+      JSON.stringify(favorites),
+    );
+  } catch {
+    // 收藏状态仍保留在当前会话中；浏览器存储不可用时不影响聊天。
+  }
 }
 
 function selectedMessages(state: ChatState) {
@@ -162,6 +231,8 @@ const useChatStore = create<ChatState>((set, get) => ({
   isSearching: false,
   error: null,
   stats: null,
+  favoriteMessagesByRoom: loadFavoriteMessages(),
+  messageFilter: "all",
   jumpTargetMessageId: null,
   scrollToBottomToken: 0,
 
@@ -544,6 +615,31 @@ const useChatStore = create<ChatState>((set, get) => ({
   clearSearch: () => {
     set({ searchQuery: "", searchResults: [], isSearching: false });
   },
+
+  toggleFavorite: (message, room) => {
+    const targetRoom = room ?? get().selectedRoom;
+    if (!targetRoom) return;
+
+    const key = roomKey(targetRoom);
+    const favorites = get().favoriteMessagesByRoom;
+    const roomFavorites = { ...(favorites[key] ?? {}) };
+    if (roomFavorites[message.id]) {
+      delete roomFavorites[message.id];
+    } else {
+      roomFavorites[message.id] = message;
+    }
+
+    const nextFavorites = { ...favorites };
+    if (Object.keys(roomFavorites).length > 0) {
+      nextFavorites[key] = roomFavorites;
+    } else {
+      delete nextFavorites[key];
+    }
+    saveFavoriteMessages(nextFavorites);
+    set({ favoriteMessagesByRoom: nextFavorites });
+  },
+
+  setMessageFilter: (filter) => set({ messageFilter: filter }),
 }));
 
 export default useChatStore;
